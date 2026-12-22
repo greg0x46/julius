@@ -74,3 +74,17 @@ func LockAccount(ctx context.Context, q Querier, id string) error {
 	}
 	return nil
 }
+
+// LockTransaction holds a live transaction for the caller's database
+// transaction, so it cannot be deleted while something is linked to it. Lock
+// the account first when both are needed, as DeleteAccount does.
+func LockTransaction(ctx context.Context, q Querier, id string) error {
+	result, err := q.ExecContext(ctx, `UPDATE financial_transactions SET id = id WHERE id = ? AND deleted_at IS NULL`, id)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return ErrTransactionNotFound
+}

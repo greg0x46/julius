@@ -61,19 +61,17 @@ export function DeleteAccountAction({ account }: { account: Account }) {
       <p>{t("irreversibleAction")}</p>
     </>
   );
-  const planning = useMutation({
-    mutationFn: () => getAccountDeletion(account.id),
-    onSuccess: (plan) => {
-      if (plan.blockers.length > 0) return;
-      confirm({
-        title: t("deleteAccountQuestion"),
-        description: effects(plan),
-        okText: t("deleteFinancialAccount"),
-        // The failure is shown on the page, so the dialog closes either way.
-        onConfirm: () => removal.mutateAsync().catch(() => undefined),
-      });
-    },
-  });
+  const planning = useMutation({ mutationFn: () => getAccountDeletion(account.id) });
+  const ask = (plan: AccountDeletion) => {
+    if (plan.blockers.length > 0) return;
+    confirm({
+      title: t("deleteAccountQuestion"),
+      description: effects(plan),
+      okText: t("deleteFinancialAccount"),
+      // The failure is shown on the page, so the dialog closes either way.
+      onConfirm: () => removal.mutateAsync().catch(() => undefined),
+    });
+  };
 
   if (!account.deletable) return null;
   const blockers = planning.data?.blockers ?? [];
@@ -99,7 +97,11 @@ export function DeleteAccountAction({ account }: { account: Account }) {
           }
         />
       )}
-      <Button danger loading={planning.isPending || removal.isPending} onClick={() => { removal.reset(); planning.mutate(); }}>
+      <Button danger loading={planning.isPending || removal.isPending} onClick={() => {
+        removal.reset();
+        // Passed here, not to useMutation: this one is dropped if the page is left.
+        planning.mutate(undefined, { onSuccess: ask });
+      }}>
         {t("deleteFinancialAccount")}
       </Button>
     </div>

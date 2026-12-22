@@ -194,7 +194,12 @@ func GetAccount(ctx context.Context, q Querier, id string) (Account, error) {
 	return a, err
 }
 
+// financialAccountIsBRL also locks the account, so it cannot be deleted before
+// the caller's database transaction writes the link.
 func financialAccountIsBRL(ctx context.Context, q Querier, id string) error {
+	if _, err := q.ExecContext(ctx, `UPDATE financial_accounts SET updated_at = updated_at WHERE id = ?`, id); err != nil {
+		return err
+	}
 	var currency, accountType sql.NullString
 	err := q.QueryRowContext(ctx, `SELECT currency_code, account_type FROM financial_accounts WHERE id = ? AND deleted_at IS NULL`, id).Scan(&currency, &accountType)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -234,6 +239,8 @@ func validateFinancialAccountLink(ctx context.Context, q Querier, financialAccou
 	return financialAccountIsFree(ctx, q, financialAccountID, exceptID)
 }
 
+// CreateAccount needs a caller-owned database transaction when it links a
+// financial account: the check and the write must hold the same lock.
 func CreateAccount(ctx context.Context, q Querier, in AccountInput) (Account, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -262,7 +269,8 @@ func CreateAccount(ctx context.Context, q Querier, in AccountInput) (Account, er
 // so either of those changes is refused with ErrIntegratedReadOnly before
 // anything is written, and a request the grouping cannot honour never
 // half-applies the link. Manual accounts may also be renamed and toggled
-// active; a nil Active keeps the current flag.
+// active; a nil Active keeps the current flag. Like CreateAccount, it needs a
+// caller-owned database transaction.
 func UpdateAccount(ctx context.Context, q Querier, id string, in AccountInput) (Account, error) {
 	current, err := getRawAccount(ctx, q, id)
 	if err != nil {

@@ -220,6 +220,13 @@ func RealizeEvent(ctx context.Context, conn *sql.DB, scenarioID, eventKey string
 	}
 	defer tx.Rollback()
 
+	if write.State == RealizationStateLinked {
+		if err := transactions.LockTransaction(ctx, tx, *write.TransactionID); errors.Is(err, transactions.ErrTransactionNotFound) {
+			return GenericRealization{}, ErrTransactionUnavailable
+		} else if err != nil {
+			return GenericRealization{}, err
+		}
+	}
 	if relation == RelationAllocation {
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM scenario_realizations

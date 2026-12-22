@@ -456,6 +456,10 @@ func handlePutRecurrenceReconciliation(conn *sql.DB) http.HandlerFunc {
 		}
 
 		if _, err := recurrences.PutOverride(ctx, conn, commitment.ID, date, state, req.TransactionID); err != nil {
+			if errors.Is(err, transactions.ErrTransactionNotFound) {
+				writeProblem(w, 404, "transaction-not-found", "Transação não encontrada", "")
+				return
+			}
 			if errors.Is(err, recurrences.ErrTransactionAlreadyReconciled) {
 				writeProblem(w, 409, "transaction-already-reconciled", "Transação já conciliada",
 					ineligibleReasonDetail(recurrences.ReasonAlreadyReconciled))

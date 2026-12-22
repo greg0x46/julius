@@ -633,6 +633,10 @@ func ValidateLink(ctx context.Context, q Querier, kind Kind, payableID, transact
 
 // CreateLinkWithQuerier requires a caller-owned transaction, rolled back on any non-created result.
 func CreateLinkWithQuerier(ctx context.Context, q Querier, kind Kind, payableID, transactionID string) (CreateLinkResult, error) {
+	// A missing transaction is ValidateLink's to report.
+	if err := transactions.LockTransaction(ctx, q, transactionID); err != nil && !errors.Is(err, transactions.ErrTransactionNotFound) {
+		return CreateLinkResult{}, err
+	}
 	result, eff, err := ValidateLink(ctx, q, kind, payableID, transactionID)
 	if err != nil || result.Status != StatusCreated {
 		return result, err

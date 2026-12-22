@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../../api/accounts";
@@ -20,6 +20,7 @@ function show(shown: Account = account) {
     <MemoryRouter initialEntries={["/contas-e-cartoes/x"]}>
       <QueryTestProvider>
         <FeedbackProvider>
+          <Link to="/contas-e-cartoes">Voltar</Link>
           <Routes>
             <Route path="/contas-e-cartoes/x" element={<DeleteAccountAction account={shown} />} />
             <Route path="/contas-e-cartoes" element={<p>Lista de contas</p>} />
@@ -71,6 +72,18 @@ describe("deleting an account", () => {
     expect(await screen.findByRole("link", { name: "Aporte" })).toHaveAttribute("href", `/transacoes?period=all&account_ids=${account.id}&description=Aporte`);
     expect(screen.getByRole("link", { name: "Corretora" })).toHaveAttribute("href", "/investimentos");
     expect(screen.getByRole("link", { name: "Academia" })).toHaveAttribute("href", "/recorrencias");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not ask on another page when this one was left while loading", async () => {
+    let finish: (value: AccountDeletion) => void = () => undefined;
+    vi.mocked(api.getAccountDeletion).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Excluir conta" }));
+    await user.click(screen.getByRole("link", { name: "Voltar" }));
+    expect(await screen.findByText("Lista de contas")).toBeVisible();
+    await act(async () => { finish(plan); await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

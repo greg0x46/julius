@@ -559,11 +559,21 @@ func handleCreateInvestmentAccount(conn *sql.DB) http.HandlerFunc {
 			writeInvestmentInvalid(w, "As contas de custódia manuais são em reais.")
 			return
 		}
-		account, err := investments.CreateAccount(r.Context(), conn, investments.AccountInput{
+		tx, err := conn.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeInvestmentProblem(w, err)
+			return
+		}
+		defer tx.Rollback()
+		account, err := investments.CreateAccount(r.Context(), tx, investments.AccountInput{
 			Name:               req.Name,
 			FinancialAccountID: investmentOptionalID(req.FinancialAccountID),
 		})
 		if err != nil {
+			writeInvestmentProblem(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
 			writeInvestmentProblem(w, err)
 			return
 		}
@@ -579,7 +589,13 @@ func handleUpdateInvestmentAccount(conn *sql.DB) http.HandlerFunc {
 			writeInvestmentInvalid(w, "Não foi possível ler os dados enviados.")
 			return
 		}
-		current, err := investments.GetAccount(r.Context(), conn, id)
+		tx, err := conn.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeInvestmentProblem(w, err)
+			return
+		}
+		defer tx.Rollback()
+		current, err := investments.GetAccount(r.Context(), tx, id)
 		if err != nil {
 			writeInvestmentProblem(w, err)
 			return
@@ -589,12 +605,16 @@ func handleUpdateInvestmentAccount(conn *sql.DB) http.HandlerFunc {
 			name = *req.Name
 		}
 		financialAccountID := req.FinancialAccountID.orCurrent(current.FinancialAccountID)
-		account, err := investments.UpdateAccount(r.Context(), conn, id, investments.AccountInput{
+		account, err := investments.UpdateAccount(r.Context(), tx, id, investments.AccountInput{
 			Name:               name,
 			FinancialAccountID: financialAccountID,
 			Active:             req.Active,
 		})
 		if err != nil {
+			writeInvestmentProblem(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
 			writeInvestmentProblem(w, err)
 			return
 		}

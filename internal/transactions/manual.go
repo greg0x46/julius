@@ -126,7 +126,13 @@ func UpdateManual(ctx context.Context, conn Querier, transactionID string, in Ma
 		}
 		return tx.Commit()
 	}
-	if _, err := conn.ExecContext(ctx, `UPDATE financial_transactions SET id = id WHERE id = ?`, transactionID); err != nil {
+	// Account before transaction, the order DeleteAccount locks them in. The
+	// account's own error waits: what is wrong with the transaction comes first.
+	accountErr := LockAccount(ctx, conn, in.AccountID)
+	if accountErr != nil && !errors.Is(accountErr, ErrAccountNotFound) && !errors.Is(accountErr, ErrAccountArchived) {
+		return accountErr
+	}
+	if err := LockTransaction(ctx, conn, transactionID); err != nil {
 		return err
 	}
 	origin, _, err := transactionSource(ctx, conn, transactionID)
@@ -142,9 +148,8 @@ func UpdateManual(ctx context.Context, conn Querier, transactionID string, in Ma
 	if err := requireNoInvestmentLinks(ctx, conn, transactionID); err != nil {
 		return err
 	}
-
-	if err := LockAccount(ctx, conn, in.AccountID); err != nil {
-		return err
+	if accountErr != nil {
+		return accountErr
 	}
 	var currencyCode sql.NullString
 	err = conn.QueryRowContext(ctx,

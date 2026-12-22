@@ -274,6 +274,10 @@ the posted one, so the movement still counts once
   - Investment reconciliations, an investment account using this balance and
     recurring commitments on the account block the deletion: 409
     `account-deletion-blocked`, whose detail names them. Undo or move them first.
+  - Deletion locks the account, then its transactions. Whatever writes a link to
+    either takes the same lock first (`transactions.LockTransaction` for a
+    transaction) inside its own database transaction, and in that order when it
+    needs both. Pinned by `internal/httpapi/account_deletion_race_test.go`.
   - Categories taught on the account keep teaching; see
     [Categories](categories.md).
   - A new reader of `financial_accounts` must filter `deleted_at IS NULL`.

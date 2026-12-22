@@ -156,7 +156,8 @@ func LinkedTransactionIDs(ctx context.Context, q Querier) (map[string]bool, erro
 //
 // Callers are responsible for having validated that occurrenceDate really is
 // an occurrence of this scenario, and that transactionID is eligible — the
-// HTTP layer does both before reaching here.
+// HTTP layer does both before reaching here. A transaction deleted since then
+// returns transactions.ErrTransactionNotFound.
 func PutOverride(ctx context.Context, conn *sql.DB, scenarioID string, occurrenceDate time.Time, state OverrideState, transactionID *string) (Override, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -164,6 +165,11 @@ func PutOverride(ctx context.Context, conn *sql.DB, scenarioID string, occurrenc
 	}
 	defer tx.Rollback()
 
+	if state == StateLinked && transactionID != nil {
+		if err := transactions.LockTransaction(ctx, tx, *transactionID); err != nil {
+			return Override{}, err
+		}
+	}
 	day := dates.Day(occurrenceDate)
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM scenario_realizations
