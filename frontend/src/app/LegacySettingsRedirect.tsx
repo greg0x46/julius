@@ -1,6 +1,8 @@
 import { Navigate, useLocation } from "react-router-dom";
 
+/** Sends old settings addresses to the current ones. */
 export function LegacySettingsRedirect() {
   const { pathname, search, hash } = useLocation();
-  return <Navigate replace to={{ pathname: `/configuracoes${pathname}`, search, hash }} />;
+  const path = pathname.replace(/^\/configuracoes(?=\/)/, "").replace(/^\/open-banking(?=\/|$)/, "/conexoes");
+  return <Navigate replace to={{ pathname: `/configuracoes${path}`, search, hash }} />;
 }

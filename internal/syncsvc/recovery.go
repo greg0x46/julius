@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/greg0x46/julius/internal/datasources"
 	"github.com/greg0x46/julius/internal/db"
 	dbtypes "github.com/greg0x46/julius/internal/db/types"
 )
@@ -70,7 +71,7 @@ type staleRun struct {
 	id, workerID, seenAt string
 }
 
-// RecoverStaleRuns marks as failed/interrupted every claimed Pluggy run whose
+// RecoverStaleRuns marks as failed/interrupted every claimed sync run whose
 // owner has not heartbeated (falling back to started_at) within lease of now.
 // Each run is failed by compare-and-set on (worker_id, last heartbeat), so
 // concurrent recoverers never both fail it and a heartbeat that lands first
@@ -84,7 +85,7 @@ func RecoverStaleRuns(ctx context.Context, conn *sql.DB, now time.Time, lease ti
 	rows, err := conn.QueryContext(ctx, `
 		SELECT sr.id, sr.worker_id, COALESCE(sr.heartbeat_at, sr.started_at) FROM sync_runs sr
 		JOIN data_sources ds ON ds.id = sr.source_id
-		WHERE sr.status = 'in_progress' AND sr.run_type = 'sync' AND ds.provider = 'pluggy'
+		WHERE sr.status = 'in_progress' AND sr.run_type = 'sync' AND ds.provider IN `+datasources.SyncableSQL+`
 		  AND sr.worker_id IS NOT NULL AND COALESCE(sr.heartbeat_at, sr.started_at) < ?
 		ORDER BY sr.started_at, sr.id`,
 		db.FormatTime(now.Add(-lease)),
@@ -153,7 +154,7 @@ func recoverRun(ctx context.Context, conn *sql.DB, run staleRun, now time.Time) 
 	return true, tx.Commit()
 }
 
-// FailUnclaimedRuns marks as failed/worker_unavailable every unclaimed Pluggy
+// FailUnclaimedRuns marks as failed/worker_unavailable every unclaimed sync
 // run started more than deadline before now. Without it a run nobody can
 // claim (e.g. missing credentials) stays in_progress forever and
 // uq_sync_runs_active_source rejects every later sync of its connection.
@@ -166,7 +167,7 @@ func FailUnclaimedRuns(ctx context.Context, conn *sql.DB, now time.Time, deadlin
 	rows, err := conn.QueryContext(ctx, `
 		SELECT sr.id FROM sync_runs sr
 		JOIN data_sources ds ON ds.id = sr.source_id
-		WHERE sr.status = 'in_progress' AND sr.run_type = 'sync' AND ds.provider = 'pluggy'
+		WHERE sr.status = 'in_progress' AND sr.run_type = 'sync' AND ds.provider IN `+datasources.SyncableSQL+`
 		  AND sr.worker_id IS NULL AND sr.started_at < ?
 		ORDER BY sr.started_at, sr.id`,
 		db.FormatTime(now.Add(-deadline)),

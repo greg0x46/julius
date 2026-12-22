@@ -74,7 +74,7 @@ export function SyncRunNotice({ sync }: { sync: Sync }) {
                 <span>{t("syncSomeNotStarted")}</span>
               )}
               {state.runs.map((run) => (
-                <Link key={run.id} to={`/configuracoes/open-banking/sync-runs/${run.id}`}>
+                <Link key={run.id} to={`/configuracoes/conexoes/sync-runs/${run.id}`}>
                   {t("followConnection", { name: run.source_name })}
                 </Link>
               ))}
@@ -97,7 +97,7 @@ export function SyncRunNotice({ sync }: { sync: Sync }) {
           description={
             <Flex vertical align="start" gap="small">
               {state.activeRunId !== null && (
-                <Link to={`/configuracoes/open-banking/sync-runs/${state.activeRunId}`}>
+                <Link to={`/configuracoes/conexoes/sync-runs/${state.activeRunId}`}>
                   {t("followActiveSync")}
                 </Link>
               )}

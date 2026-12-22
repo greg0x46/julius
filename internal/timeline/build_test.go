@@ -442,3 +442,28 @@ func TestBuildSeriesDropsAnUnclassifiedTransfer(t *testing.T) {
 		t.Errorf("balance = %s, want a flat 700 — an unclassified movement has no direction to apply", got)
 	}
 }
+
+// An account of unknown balance is out of the anchor, so its movements must
+// not shift the other days.
+func TestBuildSeriesLeavesUnknownBalancesOutOfTheWalk(t *testing.T) {
+	f := newFixture(t)
+	f.addAccount("100.00")
+	unknown := f.addAccount("0.00")
+	f.exec(`UPDATE financial_accounts SET balance = NULL WHERE id = ?`, unknown)
+	cat := categorySupermercado
+	f.addTransaction(txn{AccountID: unknown, Amount: "1000.00", OccurredAt: date(t, "2026-07-05"), CategoryID: &cat})
+	series, err := timeline.BuildSeries(context.Background(), f.conn, timeline.BuildParams{
+		From: date(t, "2026-07-03"), To: date(t, "2026-07-10"), ReferenceDate: date(t, "2026-07-10"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, point := range series.Points {
+		if !point.Balance.Equal(series.StartingBalance) {
+			t.Fatalf("%s: balance %s, want %s", point.Date.Format("2006-01-02"), point.Balance, series.StartingBalance)
+		}
+	}
+	if len(series.Entries) != 1 {
+		t.Fatalf("Entries = %d, want 1", len(series.Entries))
+	}
+}

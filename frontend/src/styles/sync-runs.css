@@ -1,42 +1,13 @@
-/* Open Banking: the connection rows, the run history and the run detail.
+/* Conexões: the connection rows, the run history and the run detail.
    Everything sits in `Section`s (components/layout), so the surfaces
    themselves come from layout.css. */
 
-/* ---- Open Banking page: a stack of sections --------------------------- */
+/* ---- Connections page: a stack of sections --------------------------- */
 
 .sync-runs-page {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-/* The credentials disclosure is a quiet, hairline-bordered row, not a card. */
-.sync-credentials.ui-collapse {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.sync-credentials.ui-collapse > details > summary {
-  padding: 0.6875rem var(--page-gutter, 1rem);
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.sync-credentials.ui-collapse > details[open] > summary {
-  border-bottom: 1px solid var(--color-border);
-}
-
-.sync-credentials.ui-collapse details > :not(summary) {
-  padding: var(--space-4) var(--page-gutter, 1rem);
-}
-
-@media (max-width: 47.99rem) {
-  .sync-credentials.ui-collapse {
-    margin-inline: calc(-1 * var(--page-gutter, 1rem));
-    border-inline: 0;
-    border-radius: 0;
-  }
 }
 
 /* ---- Connections: flat rows -------------------------------------------- */
@@ -112,6 +83,110 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* ---- Connection sheet ---------------------------------------------------- */
+
+.provider-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.provider-options > legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.provider-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.provider-option:has(input:checked) {
+  border-color: var(--color-primary);
+}
+
+.provider-option:has(input:disabled) {
+  cursor: default;
+}
+
+.provider-option > input {
+  margin-top: 0.1875rem;
+}
+
+.provider-option strong {
+  font-weight: 600;
+}
+
+.connection-hint {
+  display: block;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--fs-body);
+}
+
+.flash-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.flash-account {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.flash-account > input {
+  margin-top: 0.625rem;
+}
+
+.flash-account > div {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.connection-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.connection-steps .ui-btn {
+  display: flex;
+  width: fit-content;
+  margin-top: var(--space-2);
+  cursor: grab;
+}
+
+.connection-more > summary {
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.connection-more[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.connection-more > * + :not(summary) {
+  margin-top: var(--space-3);
 }
 
 /* ---- Sync run detail ---------------------------------------------------- */

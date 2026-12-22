@@ -4,9 +4,11 @@
 
 ## Connect an institution
 
-1. Configure your Pluggy credentials in Settings (`/configuracoes`).
-2. Create an authorized bank connection in the Pluggy dashboard, then copy its
-   Item ID into **Add connection** under Settings → Open Banking.
+1. Create an authorized bank connection in the Pluggy dashboard and copy its
+   Item ID.
+2. Under Settings → Connections, choose **Add connection** → **Pluggy** and
+   paste the Item ID. The first Pluggy connection also asks for your Pluggy
+   credentials, which later ones reuse.
 3. Sync the connection and review its run. Open Accounts and cards
    (`/contas-e-cartoes`) to inspect the imported accounts, balances and cards.
 
@@ -15,6 +17,35 @@ transaction there helps track a missing movement but does not change the
 reported bank balance. Synchronization preserves your category, inclusion and
 reconciliation decisions. Pause a connection to stop its automatic updates.
 For file-based accounts, use [statement import](transactions.md#import-a-statement).
+
+## Connect a Flash benefits card
+
+1. Under Settings → Connections, choose **Add connection** → **Flash** and drag
+   **Connect to Julius** to your bookmarks bar (first time only). Sign in on
+   Flash's site and click the bookmark: Julius reopens with the account
+   connected. It never asks for your Flash password.
+2. Optionally set **Import from** to leave out earlier movements. It applies
+   only to movements not imported yet; changing it later removes nothing and
+   the imported ones keep being updated.
+3. Save and sync. Each benefit with money left or recent use becomes an account
+   in Accounts and cards.
+4. Flash does not send the benefits' names. Edit the connection to name each one;
+   its balance helps you recognize it. You can also select benefits left out,
+   such as one already spent or from a former employer; the next sync imports
+   them. An imported benefit cannot be deselected.
+
+A purchase paid with two benefits becomes one movement in each account.
+
+**Already imported Flash from CSV files?** Julius does not merge that account
+with the synced ones. The start date avoids repeated movements, but both
+balances count toward your cash, and an account cannot be removed yet. Avoid
+connecting Flash to an instance that holds its CSV statements.
+
+The session gives access to your Flash account; paste it only into Julius. When
+a sync fails asking for updated credentials, the session expired: sign in on
+Flash's site, click the bookmark again and save.
+Flash has no public API for this, so the integration may stop working when Flash
+changes its site.
 
 ## Track an account manually
 

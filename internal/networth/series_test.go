@@ -468,3 +468,17 @@ func TestSeriesCutsPastDaysInTodaysZone(t *testing.T) {
 		assertDecimalEqual(t, points[i].Day.Format(time.DateOnly), points[i].Breakdown.CashBalance, want)
 	}
 }
+
+func TestSeriesLeavesAccountsOfUnknownBalanceOut(t *testing.T) {
+	f := newFixture(t)
+	known := f.addAccount("BANK", "1000.00")
+	f.addTransaction(known, daysAgo(5), "10.00", "CREDIT")
+	unknown := f.addAccount("BANK", "0.00")
+	f.exec(`UPDATE financial_accounts SET balance = NULL WHERE id = ?`, unknown)
+	f.addTransaction(unknown, daysAgo(2), "700.00", "CREDIT")
+	point, ok := pointOn(t, f.series(today, nil), daysAgo(3))
+	if !ok {
+		t.Fatal("no point for three days ago")
+	}
+	assertDecimalEqual(t, "cash", point.Breakdown.CashBalance, "1000")
+}

@@ -153,7 +153,7 @@ func realEntries(ctx context.Context, q Querier, items []transactions.Item, refe
 
 	entries := make([]Entry, 0, len(items))
 	rates := exchange.New(q, nil)
-	bills := billTiming{settled: map[string]bool{}, dueOnReference: map[string]bool{}}
+	bills := billTiming{unwalked: map[string]bool{}, dueOnReference: map[string]bool{}}
 	for _, item := range items {
 		amount, err := decimal.NewFromString(item.EffectiveMoney.Value)
 		if err != nil {
@@ -216,7 +216,7 @@ func realEntries(ctx context.Context, q Querier, items []transactions.Item, refe
 			date = dates.Day(dueDates.ProjectedEntryDate(item.Account.ID, *item.OccurredAt, signal.Metadata, signal.IsPaymentLeg))
 			tier = TierConfirmado
 			if date.Before(reference) {
-				bills.settled[eventKey] = true
+				bills.unwalked[eventKey] = true
 			} else if date.Equal(reference) {
 				bills.dueOnReference[eventKey] = true
 			}
@@ -249,15 +249,16 @@ func realEntries(ctx context.Context, q Querier, items []transactions.Item, refe
 }
 
 // billTiming holds the EventKeys of card entries by when their bill falls due.
-// settled: before reference — the past half of the series, where the re-dating
+// unwalked: before reference — the past half of the series, where the re-dating
 // is a substitute for a payment that is no longer hypothetical; buildPoints
-// must not walk those (see cashEntries). dueOnReference: on reference itself —
+// must not walk those (see cashEntries); BuildSeries adds the movements of
+// accounts whose balance is unknown. dueOnReference: on reference itself —
 // whether it was paid yet is unknown here, so they are walked like any future
 // bill (a payment already made shows as a real bank leg in cash plus a card
 // leg that cancels the purchases) but anchored as not-yet-in-cash; see
 // awaitingCash.
 type billTiming struct {
-	settled, dueOnReference map[string]bool
+	unwalked, dueOnReference map[string]bool
 }
 
 // BuildSeries merges real transactions and the unified Scenario projection
@@ -331,6 +332,17 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 			entries = append(entries, entry)
 		}
 	}
+	// Movements of an account of unknown balance are not in the anchor, so
+	// walking them would shift every other day.
+	unknown, err := unknownBalanceAccounts(ctx, q)
+	if err != nil {
+		return Series{}, err
+	}
+	for _, item := range items {
+		if unknown[item.Account.ID] {
+			bills.unwalked["transaction:"+item.ID] = true
+		}
+	}
 	selection := params.ScenarioSelection
 	if selection == "" {
 		selection = projections.SelectionActive
@@ -374,7 +386,7 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 		anchored[entry.EventKey] = true
 	}
 	walk := make([]Entry, 0, len(entries)+len(manualCash))
-	for _, entry := range cashEntries(entries, bills.settled) {
+	for _, entry := range cashEntries(entries, bills.unwalked) {
 		if !anchored[entry.EventKey] {
 			walk = append(walk, entry)
 		}

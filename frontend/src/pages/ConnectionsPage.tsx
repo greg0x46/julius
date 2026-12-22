@@ -1,7 +1,6 @@
 import { useTranslation } from "../i18n/context";
-import { PluggySettings } from "../components/PluggySettings";
 import { SettingsPageContainer as PageContainer } from "../components/SettingsPageContainer";
-import { Collapse, Skeleton } from "../components/ui";
+import { Skeleton } from "../components/ui";
 import { useNavigate } from "react-router-dom";
 
 import { SyncNowAction, SyncRunNotice } from "../components/CreateSyncRunAction";
@@ -14,22 +13,21 @@ import { useCreateSyncRun } from "../hooks/useCreateSyncRun";
 import { useSyncRunList } from "../hooks/useSyncRunList";
 
 /**
- * Open Banking: the connections, the history of their syncs and, tucked
- * behind a disclosure, the Pluggy credentials. "Sincronizar agora" is the
+ * The connections and the history of their syncs. "Sincronizar agora" is the
  * page's one action, in the title row.
  */
-export function SyncRunListPage() {
+export function ConnectionsPage() {
   const { t } = useTranslation();
   const { state, retry } = useSyncRunList();
   const navigate = useNavigate();
   const compact = useCompactScreen();
-  const sync = useCreateSyncRun((id) => navigate(`/configuracoes/open-banking/sync-runs/${id}`));
+  const sync = useCreateSyncRun((id) => navigate(`/configuracoes/conexoes/sync-runs/${id}`));
 
   const knownRuns = state.kind === "ready" ? state.runs : state.kind === "empty" ? [] : undefined;
 
   return (
     <PageContainer
-      title={t("openBanking")}
+      title={t("connections")}
       subTitle={t("syncListSubtitle")}
       compactMobileHeader
       extra={<SyncNowAction sync={sync} />}
@@ -57,10 +55,6 @@ export function SyncRunListPage() {
           )}
           {state.kind === "ready" && <SyncRunHistory runs={state.runs} />}
         </Section>
-        <Collapse
-          className="sync-credentials"
-          items={[{ key: "credentials", label: t("pluggyCredentials"), children: <PluggySettings /> }]}
-        />
       </div>
     </PageContainer>
   );

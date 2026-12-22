@@ -211,9 +211,9 @@ func syncRunTargets(w http.ResponseWriter, r *http.Request, conn *sql.DB, source
 			writeProblem(w, 503, "sync-run-unavailable", "Sincronização temporariamente indisponível", "Tente novamente em instantes.")
 			return nil, false
 		}
-		if source.Provider != datasources.ProviderPluggy {
+		if !datasources.IsSyncable(source.Provider) {
 			writeProblem(w, 409, "data-source-not-syncable", "Fonte sem sincronização",
-				"Esta fonte é importada por arquivo e não pode ser sincronizada com a Pluggy.")
+				"Esta fonte é importada por arquivo e não pode ser sincronizada.")
 			return nil, false
 		}
 		if !source.IsActive {
@@ -231,7 +231,7 @@ func syncRunTargets(w http.ResponseWriter, r *http.Request, conn *sql.DB, source
 	}
 	if len(sources) == 0 {
 		writeProblem(w, 409, "not-configured", "Nenhuma conexão ativa",
-			"Cadastre uma conexão do Pluggy antes de sincronizar.")
+			"Cadastre uma conexão antes de sincronizar.")
 		return nil, false
 	}
 	return sources, true

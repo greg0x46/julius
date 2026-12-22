@@ -29,7 +29,7 @@ const groups: SettingsGroup[] = [
   {
     title: "data",
     entries: [
-      { path: "open-banking", title: "openBanking", description: "openBankingDescription" },
+      { path: "conexoes", title: "connections", description: "connectionsDescription" },
       {
         path: "ativos-de-investimento",
         title: "investmentAssets",

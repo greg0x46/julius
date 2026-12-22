@@ -9,9 +9,9 @@ import { AuthGate } from "./AuthGate";
 import { TimezoneProvider } from "./TimezoneProvider";
 import { AppLoadingScreen } from "./AppLoadingScreen";
 
-const SyncRunListPage = lazy(() =>
-  import("../pages/SyncRunListPage").then((module) => ({
-    default: module.SyncRunListPage,
+const ConnectionsPage = lazy(() =>
+  import("../pages/ConnectionsPage").then((module) => ({
+    default: module.ConnectionsPage,
   })),
 );
 const SyncRunDetailPage = lazy(() =>
@@ -118,8 +118,8 @@ export function AppRouter() {
             <Route path="analise" element={<AnalysisPage />} />
             <Route path="investimentos/desempenho" element={<InvestmentsPage />} />
             <Route path="investimentos/alocacao" element={<InvestmentsPage />} />
-            <Route path="configuracoes/open-banking" element={<SyncRunListPage />} />
-            <Route path="configuracoes/open-banking/sync-runs/:id" element={<SyncRunDetailPage />} />
+            <Route path="configuracoes/conexoes" element={<ConnectionsPage />} />
+            <Route path="configuracoes/conexoes/sync-runs/:id" element={<SyncRunDetailPage />} />
             <Route path="contas-e-cartoes" element={<AccountsPage />} />
             <Route path="contas-e-cartoes/importar" element={<StatementImportPage />} />
             <Route path="contas-e-cartoes/:id" element={<AccountDetailPage />} />
@@ -135,7 +135,7 @@ export function AppRouter() {
             <Route path="investimentos" element={<InvestmentsPage />} />
             <Route path="investimentos/:id" element={<InvestmentDetailPage />} />
             <Route path="configuracoes/categorias" element={<CategoriesPage />} />
-            {['open-banking', 'open-banking/sync-runs/:id', 'automacoes', 'cenarios', 'categorias'].map((path) => (
+            {['open-banking/*', 'configuracoes/open-banking/*', 'automacoes', 'cenarios', 'categorias'].map((path) => (
               <Route key={path} path={path} element={<LegacySettingsRedirect />} />
             ))}
             <Route path="configuracoes/geral" element={<GeneralSettingsPage />} />

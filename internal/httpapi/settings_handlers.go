@@ -6,8 +6,10 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/greg0x46/julius/internal/datasources"
+	"github.com/greg0x46/julius/internal/flash"
 	"github.com/greg0x46/julius/internal/marketdata"
 	"github.com/greg0x46/julius/internal/quotes"
 	"github.com/greg0x46/julius/internal/settings"
@@ -122,6 +124,19 @@ func handleQuotesSettings(db *sql.DB, keys *settings.Secrets) http.HandlerFunc {
 	}
 }
 
+// handleGetPluggySettings says whether credentials are saved, never their values.
+func handleGetPluggySettings(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var count int
+		err := db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM settings WHERE key IN ('pluggy.client_id', 'pluggy.client_secret')`).Scan(&count)
+		if err != nil {
+			writeProblem(w, 503, "settings-unavailable", "Configuração indisponível", "")
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"configured": count == 2})
+	}
+}
+
 // Credentials are write-only and may be configured only by an authenticated owner.
 func handlePluggySettings(db *sql.DB, keys *settings.Secrets) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -182,4 +197,80 @@ func ensurePluggySource(ctx context.Context, q datasources.Querier, itemID strin
 	}
 	_, err = datasources.Create(ctx, q, datasources.ProviderPluggy, itemID, nil)
 	return err
+}
+
+// handleFlashSettings stores the owner's Flash web session (write-only) and
+// registers the Flash connection. An omitted start date keeps the saved one,
+// so renewing an expired session does not widen the import. The label names
+// only a connection being registered.
+func handleFlashSettings(db *sql.DB, keys *settings.Secrets) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 16384)
+		var req struct {
+			Session   string  `json:"session"`
+			StartDate string  `json:"start_date"`
+			Label     *string `json:"label"`
+		}
+		if decodeStrict(r, &req) != nil {
+			writeProblem(w, 422, "invalid-settings", "Dados inválidos", "")
+			return
+		}
+		session, err := flash.ParseSession(req.Session)
+		if err != nil {
+			writeProblem(w, 422, "invalid-settings", "Sessão inválida", "Cole a sessão copiada do site da Flash.")
+			return
+		}
+		if req.StartDate != "" {
+			if _, err := time.Parse(time.DateOnly, req.StartDate); err != nil {
+				writeProblem(w, 422, "invalid-settings", "Data inválida", "Informe a data inicial no formato AAAA-MM-DD.")
+				return
+			}
+		}
+		key, ok := keys.Key()
+		if !ok {
+			writeProblem(w, 503, "settings-unavailable", "Configuração indisponível", "")
+			return
+		}
+		startDateLost, err := saveFlashSession(r.Context(), db, key, session, req.StartDate, trimmedLabel(req.Label))
+		if err != nil {
+			writeProblem(w, 503, "settings-unavailable", "Não foi possível salvar a sessão", "")
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"saved": true, "start_date_lost": startDateLost})
+	}
+}
+
+// saveFlashSession replaces the session, keeping the saved start date.
+// startDateLost says that the old session could not be read to keep it.
+func saveFlashSession(ctx context.Context, db *sql.DB, key []byte, session flash.Session, startDate string, label *string) (startDateLost bool, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	saved, _, err := flash.LoadSession(ctx, tx, key)
+	if errors.Is(err, settings.ErrUnreadable) {
+		startDateLost = startDate == ""
+		err = flash.DropUnreadableAccounts(ctx, tx, key)
+	}
+	if err != nil {
+		return false, err
+	}
+	session.StartDate = saved.StartDate
+	if startDate != "" {
+		session.StartDate = startDate
+	}
+	if err := flash.SaveSession(ctx, tx, key, session); err != nil {
+		return false, err
+	}
+	existing, err := datasources.ListByProvider(ctx, tx, datasources.ProviderFlash)
+	if err != nil {
+		return false, err
+	}
+	if len(existing) == 0 {
+		if _, err := datasources.Create(ctx, tx, datasources.ProviderFlash, datasources.FlashItemID, label); err != nil {
+			return false, err
+		}
+	}
+	return startDateLost, tx.Commit()
 }

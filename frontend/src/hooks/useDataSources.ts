@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import type { DataSource } from "../api/contracts";
-import { createDataSource, listDataSources, updateDataSource } from "../api/dataSources";
+import { listDataSources, updateDataSource } from "../api/dataSources";
 import { invalidateDataSourcesList, queryKeys } from "../api/queryKeys";
 
 export type DataSourceListState =
@@ -23,11 +23,6 @@ export function useDataSources() {
     [queryClient],
   );
 
-  const create = useMutation({
-    mutationFn: (input: { external_item_id: string; label: string | null }) =>
-      createDataSource(input),
-    onSuccess: invalidate,
-  });
   const update = useMutation({
     mutationFn: ({ id, changes }: { id: string; changes: { label?: string; is_active?: boolean } }) =>
       updateDataSource(id, changes),
@@ -45,7 +40,6 @@ export function useDataSources() {
   return {
     state,
     retry: () => void query.refetch(),
-    create,
     update,
   };
 }

@@ -10,7 +10,7 @@ import { formatDate, formatLocalDay } from "../presentation/dates";
 import { ResponsiveList } from "./layout";
 import { SyncStatusBadge } from "./SyncStatusBadge";
 
-const detailsPath = (run: SyncRun) => `/configuracoes/open-banking/sync-runs/${run.id}`;
+const detailsPath = (run: SyncRun) => `/configuracoes/conexoes/sync-runs/${run.id}`;
 const detailsLabel = (run: SyncRun, timezone: string, language: Language) => translate(language, "syncDetailsLabel").replace("{date}", formatDate(run.started_at, timezone, language));
 
 /**

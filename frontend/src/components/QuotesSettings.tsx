@@ -226,7 +226,7 @@ export function QuotesSettings() {
   );
 }
 
-// Write-only like PluggySettings: the saved token is never echoed back.
+// Write-only: the saved token is never echoed back.
 function BrapiTokenForm() {
   const { t } = useTranslation();
   const [token, setToken] = useState("");

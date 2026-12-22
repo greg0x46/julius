@@ -46,6 +46,8 @@ export const queryKeys = {
   accountBills: (accountId: string) => [...roots.accounts, accountId, "bills"] as const,
 
   dataSourcesList: [...roots.dataSources, "list"] as const,
+  flashAccounts: [...roots.dataSources, "flashAccounts"] as const,
+  pluggyConfigured: [...roots.dataSources, "pluggyConfigured"] as const,
 
   investmentTransactionsOf: (positionId: string) =>
     [...roots.investmentTransactions, positionId] as const,
@@ -233,6 +235,10 @@ export const markTransactionInclusionViewsStale = (client: Client) =>
     client.invalidateQueries({ queryKey: roots.timeline, refetchType: "none" }),
     client.invalidateQueries({ queryKey: roots.transactionTransfers, refetchType: "none" }),
   ]);
+
+/** Account names show in the account list, on transactions and in wealth. */
+export const invalidateAfterAccountRename = (client: Client) =>
+  invalidateAll(client, [roots.accounts, roots.transactions, roots.netWorth]);
 
 /** Closing day changes only the account record and the list that shows it. */
 export const invalidateAfterAccountClosingDayChange = (client: Client, accountId: string) =>

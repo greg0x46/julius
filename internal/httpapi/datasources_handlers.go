@@ -47,17 +47,17 @@ func toDataSourceDTO(d datasources.DataSource) dataSourceDTO {
 	}
 }
 
-// getPluggySource is datasources.Get for the Open Banking connections screen:
-// a data source of another provider (the local accounts a statement import
+// getSyncableSource is datasources.Get for the connections screen:
+// a data source that never syncs (the local accounts a statement import
 // creates) is reported as not found, so it can be neither read nor modified
 // through /api/data-sources. Get itself stays provider-agnostic because sync
 // runs need to see file sources to refuse them with their own error.
-func getPluggySource(r *http.Request, conn *sql.DB, id string) (datasources.DataSource, error) {
+func getSyncableSource(r *http.Request, conn *sql.DB, id string) (datasources.DataSource, error) {
 	source, err := datasources.Get(r.Context(), conn, id)
 	if err != nil {
 		return datasources.DataSource{}, err
 	}
-	if source.Provider != datasources.ProviderPluggy {
+	if !datasources.IsSyncable(source.Provider) {
 		return datasources.DataSource{}, datasources.ErrNotFound
 	}
 	return source, nil
@@ -67,7 +67,7 @@ func getPluggySource(r *http.Request, conn *sql.DB, id string) (datasources.Data
 // and gives a client a way to re-read one connection without listing them all.
 func handleGetDataSource(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		source, err := getPluggySource(r, conn, r.PathValue("id"))
+		source, err := getSyncableSource(r, conn, r.PathValue("id"))
 		if errors.Is(err, datasources.ErrNotFound) {
 			writeProblem(w, 404, "data-source-not-found", "Conexão não encontrada", "")
 			return
@@ -82,7 +82,7 @@ func handleGetDataSource(conn *sql.DB) http.HandlerFunc {
 
 func handleListDataSources(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sources, err := datasources.ListByProvider(r.Context(), conn, datasources.ProviderPluggy)
+		sources, err := datasources.ListSyncable(r.Context(), conn)
 		if err != nil {
 			writeProblem(w, 503, "data-sources-unavailable", "Conexões temporariamente indisponíveis", "Tente novamente em instantes.")
 			return
@@ -148,7 +148,7 @@ func handleUpdateDataSource(conn *sql.DB) http.HandlerFunc {
 		// Provider never changes after creation, so checking it up front cannot
 		// race with the update below.
 		id := r.PathValue("id")
-		if _, err := getPluggySource(r, conn, id); errors.Is(err, datasources.ErrNotFound) {
+		if _, err := getSyncableSource(r, conn, id); errors.Is(err, datasources.ErrNotFound) {
 			writeProblem(w, 404, "data-source-not-found", "Conexão não encontrada", "")
 			return
 		} else if err != nil {

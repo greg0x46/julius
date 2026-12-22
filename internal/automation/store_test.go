@@ -262,3 +262,32 @@ func TestCreateReconcileActionRejectsUnknownCommitment(t *testing.T) {
 		t.Errorf("Create: err = %v, want ErrInvalidActionTarget", err)
 	}
 }
+
+func TestRenameAccountsFollowsExactConditions(t *testing.T) {
+	conn := newTestDB(t)
+	ctx := context.Background()
+	write := sampleWrite()
+	write.Conditions = []automation.Condition{
+		{Field: automation.FieldAccount, Operator: automation.OperatorEquals, Value: "flash · one"},
+		{Field: automation.FieldAccount, Operator: automation.OperatorEquals, Value: "Flash · Two"},
+		{Field: automation.FieldAccount, Operator: automation.OperatorContains, Value: "Flash · One"},
+		{Field: automation.FieldDescription, Operator: automation.OperatorEquals, Value: "Flash · One"},
+	}
+	rule, err := automation.Create(ctx, conn, write)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Swapped names must not chain.
+	if err := automation.RenameAccounts(ctx, conn, map[string]string{"Flash · One": "Flash · Two", "Flash · Two": "Flash · One"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := automation.Get(ctx, conn, rule.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"Flash · Two", "Flash · One", "Flash · One", "Flash · One"} {
+		if got.Conditions[i].Value != want {
+			t.Errorf("condition %d: %q, want %q", i, got.Conditions[i].Value, want)
+		}
+	}
+}

@@ -32,14 +32,17 @@ type accountListing struct {
 	oldest *time.Time
 	// partial: a record was rejected, so seen may lack ids the provider sent.
 	partial bool
+	// complete: the listing covers the account's whole history, even if empty.
+	complete bool
 }
 
 func newAccountListing() *accountListing { return &accountListing{seen: map[string]bool{}} }
 
 func (l *accountListing) add(page pluggy.TransactionsPage) {
-	if len(page.Rejections) > 0 {
+	if len(page.Rejections) > 0 || page.Partial {
 		l.partial = true
 	}
+	l.complete = l.complete || page.Complete
 	for _, record := range page.Transactions {
 		l.seen[record.ExternalID] = true
 		if record.OccurredAt != nil && (l.oldest == nil || record.OccurredAt.Before(*l.oldest)) {
@@ -98,15 +101,18 @@ func (s *Service) storedTransactions(ctx context.Context, accountID string) ([]s
 // Nothing runs without a hook, since a removal that leaves links behind would
 // keep a recurrence or payable counted by a transaction that is gone.
 func (s *Service) reconcileVanishedPending(ctx context.Context, accountID, externalAccountID string, listing *accountListing) error {
-	if s.OnTransactionRemoved == nil || listing.partial || len(listing.seen) == 0 || listing.oldest == nil {
+	if s.OnTransactionRemoved == nil || listing.partial || (!listing.complete && (len(listing.seen) == 0 || listing.oldest == nil)) {
 		return nil
 	}
 	stored, err := s.storedTransactions(ctx, accountID)
 	if err != nil {
 		return err
 	}
-	oldest := listing.oldest.UTC()
-	windowStart := time.Date(oldest.Year(), oldest.Month(), oldest.Day(), 0, 0, 0, 0, time.UTC)
+	var windowStart time.Time
+	if !listing.complete {
+		oldest := listing.oldest.UTC()
+		windowStart = time.Date(oldest.Year(), oldest.Month(), oldest.Day(), 0, 0, 0, 0, time.UTC)
+	}
 	var vanished []storedTransaction
 	missingPosted := 0
 	for _, row := range stored {
