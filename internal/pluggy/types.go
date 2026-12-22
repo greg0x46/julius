@@ -249,6 +249,12 @@ type TransactionsPage struct {
 	Transactions []TransactionSnapshot
 	Rejections   []RejectedRecord
 	NextCursor   *string
+	// Partial says the account's listing may lack movements for a reason not in
+	// Rejections, so what is missing from it must not be taken as gone.
+	Partial bool
+	// Complete says that the listing is all there is for the account, however
+	// little: a pending movement missing from it is gone, whatever its date.
+	Complete bool
 }
 
 // ProviderError mirrors ProviderError: every error this package raises is

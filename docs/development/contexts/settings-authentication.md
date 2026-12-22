@@ -73,6 +73,10 @@ are in the [security guide](../../self-hosting/security.md).
 | POST /api/auth/logout | Revokes the current cookie, returns authenticated=false |
 | PUT /api/auth/password | Takes current_password/password, revokes all sessions, returns authenticated=false |
 | PUT /api/auth/config | Enables/disables authentication (see [authentication controls](../../self-hosting/security.md#authentication-and-recovery)) |
+| PUT /api/settings/flash | Stores the Flash web `session` (the JSON copied by the snippet, or a bare refresh token) encrypted; optional `start_date` (YYYY-MM-DD), kept when omitted; registers the single Flash connection if missing, named by the optional `label`; returns saved=true and start_date_lost (true when the previous session could not be decrypted, so its start date was not kept) |
+| GET /api/settings/flash/accounts | Lists the benefits found by the syncs: id, name, company, balance (null when unknown), last_movement, selected, imported |
+| PUT /api/settings/flash/accounts | Names and selects benefits (`accounts`: id, name up to 60 characters, selected). Names apply at once, selections on the next sync; deselecting an imported one is 422. Renaming also updates the automation conditions that equal the old account name |
+| GET /api/settings/pluggy | Returns configured=true when both credentials are saved; never their values |
 | PUT /api/settings/pluggy | Stores pluggy_client_id/pluggy_client_secret encrypted; optional pluggy_item_id (trimmed; whitespace-only is 422) creates a connection in the same transaction unless it already exists, so repeating the call is idempotent; returns saved=true |
 | GET /api/settings/quotes | Returns enabled, time, timezone and last_refresh (or null); never returns the token |
 | PUT /api/settings/quotes | Partially updates enabled/time/timezone and optional brapi_token atomically; returns saved=true |

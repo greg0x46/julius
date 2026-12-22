@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/greg0x46/julius/internal/db"
@@ -14,6 +15,10 @@ import (
 // ErrLocked means that an encryption key was not supplied by the caller.
 // It does not represent browser authentication.
 var ErrLocked = errors.New("settings: locked")
+
+// ErrUnreadable means that a stored value cannot be decrypted: the master key
+// changed or the row is damaged.
+var ErrUnreadable = errors.New("settings: unreadable value")
 
 // Set stores value under key. When encrypted is true, key is a byte
 // requiring the externally configured encryption key to encrypt
@@ -63,11 +68,11 @@ func Get(ctx context.Context, q Querier, key string, unlockKey []byte) (value st
 	}
 	ciphertext, err := base64.StdEncoding.DecodeString(stored)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	plaintext, err := decrypt(unlockKey, ciphertext)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	return string(plaintext), true, nil
 }

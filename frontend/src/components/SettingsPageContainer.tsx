@@ -18,7 +18,7 @@ interface SettingsPageContainerProps {
  * The shell every settings screen composes on top of `Page`: the section's
  * title/description and a back chevron to the settings hub. (A sync run's
  * detail is not one of these screens — it goes through `DetailPage`, with
- * its own way back to Open Banking.)
+ * its own way back to Conexões.)
  *
  * There is no second explanatory paragraph: it used to repeat the
  * description in other words. Anything a user needs to know to act lives

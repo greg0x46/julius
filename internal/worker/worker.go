@@ -15,6 +15,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 	"github.com/greg0x46/julius/internal/datasources"
 	"github.com/greg0x46/julius/internal/db"
 	dbtypes "github.com/greg0x46/julius/internal/db/types"
+	"github.com/greg0x46/julius/internal/flash"
 	"github.com/greg0x46/julius/internal/pluggy"
 	"github.com/greg0x46/julius/internal/settings"
 	"github.com/greg0x46/julius/internal/syncsvc"
@@ -39,6 +42,7 @@ type Config struct {
 	// syncsvc.DefaultClaimDeadline).
 	UnclaimedDeadline     time.Duration
 	Pluggy                pluggy.Config
+	Flash                 flash.Config
 	OnTransactionUpserted syncsvc.TransactionUpsertedHook
 	OnTransactionRemoved  syncsvc.TransactionRemovedHook
 }
@@ -68,11 +72,19 @@ func WorkerID() string {
 
 const claimAttempts = 3
 
-// ClaimNextRun claims the oldest unclaimed Pluggy run with one conditional
-// UPDATE. A claimant that loses the row to a concurrent one gets zero rows
+// ClaimNextRun claims the oldest unclaimed run of the given providers (every
+// syncable one when none is named) with one conditional UPDATE. A claimant that loses the row to a concurrent one gets zero rows
 // (Postgres re-checks worker_id IS NULL once the winner commits), so it
 // retries a few times to take the next pending run instead of idling.
-func ClaimNextRun(ctx context.Context, conn *sql.DB, workerID string) (syncRunID, sourceID string, ok bool, err error) {
+func ClaimNextRun(ctx context.Context, conn *sql.DB, workerID string, providers ...string) (syncRunID, sourceID string, ok bool, err error) {
+	if len(providers) == 0 {
+		providers = []string{datasources.ProviderPluggy, datasources.ProviderFlash}
+	}
+	in := `(?` + strings.Repeat(", ?", len(providers)-1) + `)`
+	names := make([]any, len(providers))
+	for i, provider := range providers {
+		names[i] = provider
+	}
 	for attempt := 0; attempt < claimAttempts; attempt++ {
 		err = conn.QueryRowContext(ctx, `
 			UPDATE sync_runs SET worker_id = ?, heartbeat_at = ?
@@ -80,11 +92,11 @@ func ClaimNextRun(ctx context.Context, conn *sql.DB, workerID string) (syncRunID
 				SELECT sr.id FROM sync_runs sr
 				JOIN data_sources ds ON ds.id = sr.source_id
 				WHERE sr.status = 'in_progress' AND sr.worker_id IS NULL
-				  AND sr.run_type = 'sync' AND ds.provider = 'pluggy'
+				  AND sr.run_type = 'sync' AND ds.provider IN `+in+`
 				ORDER BY sr.started_at, sr.id LIMIT 1
 			) AND worker_id IS NULL AND status = 'in_progress'
 			RETURNING id, source_id`,
-			workerID, db.FormatTime(time.Now()),
+			append([]any{workerID, db.FormatTime(time.Now())}, names...)...,
 		).Scan(dbtypes.ID(&syncRunID), dbtypes.ID(&sourceID))
 		if err == nil {
 			log.Printf("sync_run_claimed run_id=%s worker_id=%s", syncRunID, workerID)
@@ -98,7 +110,7 @@ func ClaimNextRun(ctx context.Context, conn *sql.DB, workerID string) (syncRunID
 			SELECT EXISTS (SELECT 1 FROM sync_runs sr
 				JOIN data_sources ds ON ds.id = sr.source_id
 				WHERE sr.status = 'in_progress' AND sr.worker_id IS NULL
-				  AND sr.run_type = 'sync' AND ds.provider = 'pluggy')`,
+				  AND sr.run_type = 'sync' AND ds.provider IN `+in+`)`, names...,
 		).Scan(dbtypes.Bool(&pending)); err != nil {
 			return "", "", false, err
 		}
@@ -143,6 +155,8 @@ func heartbeat(ctx context.Context, conn *sql.DB, runID, workerID string, interv
 // errCredentialsUnavailable means the Pluggy credentials are not configured.
 var errCredentialsUnavailable = errors.New("pluggy credentials not configured")
 
+var errFlashSessionUnavailable = errors.New("flash session not configured")
+
 // pluggyCredentials reads the decrypted Pluggy API credentials from settings.
 // A non-nil error means the caller should wait rather than claim; it never
 // contains secret values.
@@ -172,13 +186,62 @@ func pluggyCredentials(ctx context.Context, conn *sql.DB, secrets *settings.Secr
 	return clientID, clientSecret, nil
 }
 
-// Ready reports whether the worker can read its credentials, without returning them.
+// flashSession reads the stored Flash session, with the same contract as
+// pluggyCredentials.
+func flashSession(ctx context.Context, conn *sql.DB, secrets *settings.Secrets) (flash.Session, []byte, error) {
+	key, available := secrets.Key()
+	if !available {
+		return flash.Session{}, nil, errors.New("master key unavailable")
+	}
+	session, found, err := flash.LoadSession(ctx, conn, key)
+	if err != nil {
+		return flash.Session{}, nil, fmt.Errorf("read flash session: %w", err)
+	}
+	if !found {
+		return flash.Session{}, nil, errFlashSessionUnavailable
+	}
+	return session, key, nil
+}
+
+// readyProviders lists the providers whose credentials can be read now. When
+// there is none, err says why.
+func readyProviders(ctx context.Context, conn *sql.DB, secrets *settings.Secrets) (ready []string, err error) {
+	_, _, pluggyErr := pluggyCredentials(ctx, conn, secrets)
+	if pluggyErr == nil {
+		ready = append(ready, datasources.ProviderPluggy)
+	}
+	_, _, flashErr := flashSession(ctx, conn, secrets)
+	if flashErr == nil {
+		ready = append(ready, datasources.ProviderFlash)
+	}
+	if len(ready) == 0 {
+		return nil, errors.Join(pluggyErr, flashErr)
+	}
+	return ready, nil
+}
+
+// Ready reports whether the worker can read the credentials of at least one
+// provider, without returning them.
 func Ready(ctx context.Context, conn *sql.DB, secrets *settings.Secrets) bool {
 	if secrets == nil {
 		return false
 	}
-	_, _, err := pluggyCredentials(ctx, conn, secrets)
+	_, err := readyProviders(ctx, conn, secrets)
 	return err == nil
+}
+
+// SourceReady is Ready for the provider of one connection. One that is unknown
+// or never syncs is left for the caller's own checks.
+func SourceReady(ctx context.Context, conn *sql.DB, secrets *settings.Secrets, sourceID string) bool {
+	if secrets == nil {
+		return false
+	}
+	source, err := datasources.Get(ctx, conn, sourceID)
+	if err != nil || !datasources.IsSyncable(source.Provider) {
+		return Ready(ctx, conn, secrets)
+	}
+	ready, _ := readyProviders(ctx, conn, secrets)
+	return slices.Contains(ready, source.Provider)
 }
 
 // ProcessClaim mirrors process_claim: it executes a run workerID claimed,
@@ -195,10 +258,6 @@ func ProcessClaim(ctx context.Context, conn *sql.DB, secrets *settings.Secrets, 
 	defer wg.Wait()
 	defer cancel()
 
-	clientID, clientSecret, err := pluggyCredentials(runCtx, conn, secrets)
-	if err != nil {
-		return fmt.Errorf("pluggy credentials unavailable: %w", err)
-	}
 	// The item comes from the connection this run was created for, not from
 	// global config: with several connections registered, reading a single
 	// configured item id here would sync one bank's data into another's run.
@@ -206,8 +265,8 @@ func ProcessClaim(ctx context.Context, conn *sql.DB, secrets *settings.Secrets, 
 	if err != nil {
 		return fmt.Errorf("resolve data source %s: %w", sourceID, err)
 	}
-	if source.Provider != datasources.ProviderPluggy {
-		return fmt.Errorf("source %s is not a Pluggy connection", sourceID)
+	if !datasources.IsSyncable(source.Provider) {
+		return fmt.Errorf("source %s cannot be synced", sourceID)
 	}
 	// The connection can be deactivated after ClaimNextRun claims this run
 	// but before we get here — ClaimNextRun only looks at unclaimed rows, so
@@ -216,19 +275,35 @@ func ProcessClaim(ctx context.Context, conn *sql.DB, secrets *settings.Secrets, 
 	if !source.IsActive {
 		return syncsvc.FailRun(runCtx, conn, syncRunID, workerID, "connection_inactive")
 	}
-	pluggyConfig := cfg.Pluggy
-	pluggyConfig.ClientID = clientID
-	pluggyConfig.ClientSecret = clientSecret
-	pluggyConfig.ItemID = source.ExternalItemID
-
 	writer := &syncsvc.RawImportWriter{DB: conn, SyncRunID: syncRunID, SourceID: sourceID, WorkerID: workerID}
-	adapter := pluggy.NewAdapter(pluggyConfig, writer, &http.Client{Timeout: pluggyConfig.ConnectTimeout + pluggyConfig.ReadTimeout})
+	provider, err := newProvider(runCtx, conn, secrets, cfg, source, writer)
+	if err != nil {
+		return err
+	}
 	service := &syncsvc.Service{
-		DB: conn, Provider: adapter, SyncRunID: syncRunID, SourceID: sourceID,
+		DB: conn, Provider: provider, SyncRunID: syncRunID, SourceID: sourceID,
 		OnTransactionUpserted: cfg.OnTransactionUpserted, OnTransactionRemoved: cfg.OnTransactionRemoved,
 		WorkerID: workerID,
 	}
 	return service.Execute(runCtx)
+}
+
+// newProvider builds the driver of the connection's provider.
+func newProvider(ctx context.Context, conn *sql.DB, secrets *settings.Secrets, cfg Config, source datasources.DataSource, writer pluggy.RawEnvelopeWriter) (syncsvc.Provider, error) {
+	if source.Provider == datasources.ProviderFlash {
+		session, key, err := flashSession(ctx, conn, secrets)
+		if err != nil {
+			return nil, fmt.Errorf("flash session unavailable: %w", err)
+		}
+		return flash.NewAdapter(cfg.Flash, session, writer, nil, flash.NewStore(conn, key)), nil
+	}
+	clientID, clientSecret, err := pluggyCredentials(ctx, conn, secrets)
+	if err != nil {
+		return nil, fmt.Errorf("pluggy credentials unavailable: %w", err)
+	}
+	config := cfg.Pluggy
+	config.ClientID, config.ClientSecret, config.ItemID = clientID, clientSecret, source.ExternalItemID
+	return pluggy.NewAdapter(config, writer, &http.Client{Timeout: config.ConnectTimeout + config.ReadTimeout}), nil
 }
 
 func recoverStale(ctx context.Context, conn *sql.DB, cfg Config) {
@@ -283,7 +358,8 @@ func Run(ctx context.Context, conn *sql.DB, secrets *settings.Secrets, cfg Confi
 		// before credentials exist would sit claimed until its lease expired.
 		// Waiting to claim until we can actually proceed keeps every claimed
 		// run either running or finished.
-		if _, _, err := pluggyCredentials(ctx, conn, secrets); err != nil {
+		providers, err := readyProviders(ctx, conn, secrets)
+		if err != nil {
 			// Log once per distinct reason, not on every poll.
 			if reason := err.Error(); reason != credentialsLogged {
 				log.Printf("worker_waiting_for_credentials: %v", err)
@@ -294,7 +370,7 @@ func Run(ctx context.Context, conn *sql.DB, secrets *settings.Secrets, cfg Confi
 		}
 		credentialsLogged = ""
 
-		syncRunID, sourceID, ok, err := ClaimNextRun(ctx, conn, workerID)
+		syncRunID, sourceID, ok, err := ClaimNextRun(ctx, conn, workerID, providers...)
 		if err != nil {
 			log.Printf("claim_next_run failed: %v", err)
 			sleep(ctx, cfg.PollInterval)

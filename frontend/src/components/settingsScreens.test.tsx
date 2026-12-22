@@ -35,7 +35,7 @@ describe("SettingsPage", () => {
       "href",
       "/configuracoes/categorias",
     );
-    expect(group("Dados").getByRole("link", { name: "Abrir Open Banking" })).toBeInTheDocument();
+    expect(group("Dados").getByRole("link", { name: "Abrir Conexões" })).toBeInTheDocument();
     expect(group("Conta").getByRole("link", { name: "Abrir Segurança" })).toBeInTheDocument();
   });
 });

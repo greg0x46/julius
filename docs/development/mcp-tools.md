@@ -426,8 +426,9 @@ Access management, with a synthetic owner:
    must show as revoked and their tokens must get 401. Open mode must reject
    authorization and connection management.
 
-For troubleshooting, reauthorize when operations scopes are missing; configure
-Pluggy only in Julius when `sync_ready` is false. For busy requests, inspect the
+For troubleshooting, reauthorize when operations scopes are missing; set
+up a connection's credentials in Julius when `sync_ready` is false (true means
+that at least one provider has them; `request_sync` checks the one it needs). For busy requests, inspect the
 active run or wait for spot work to finish. Inspect quote outcome counts rather
 than treating `finished` as success. After failure or deferral, use a new retry
 key only when a new attempt is intended. MCP transport limits (30 seconds,

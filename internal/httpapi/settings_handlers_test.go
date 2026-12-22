@@ -14,6 +14,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/greg0x46/julius/internal/flash"
 	"github.com/greg0x46/julius/internal/investments"
 	"github.com/greg0x46/julius/internal/marketdata"
 	"github.com/greg0x46/julius/internal/quotes"
@@ -262,5 +263,144 @@ func TestPluggySettingsAreIdempotentAndTrimItemID(t *testing.T) {
 	put(422)
 	if err := conn.QueryRow(`SELECT COUNT(*) FROM data_sources`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("blank item created a data source: %d %v", count, err)
+	}
+}
+
+func TestFlashSettingsStoreTheSessionAndRegisterOneConnection(t *testing.T) {
+	srv, conn := newTestServer(t)
+	put := func(want int, body map[string]any) {
+		t.Helper()
+		resp := doJSON(t, "PUT", srv.URL+"/api/settings/flash", body)
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("PUT: %d, want %d", resp.StatusCode, want)
+		}
+	}
+	put(422, map[string]any{"session": "short"})
+	put(422, map[string]any{"session": `{"refresh_token":null}`})
+	put(422, map[string]any{"session": "synthetic-refresh-token-one", "start_date": "31/12/2026"})
+	put(200, map[string]any{"session": `{"refresh_token":"synthetic-refresh-token-one","device_key":"device"}`, "start_date": "2026-12-01", "label": " Benefits "})
+	put(200, map[string]any{"session": "synthetic-refresh-token-two", "start_date": ""})
+
+	session, ok, err := flash.LoadSession(context.Background(), conn, bytes.Repeat([]byte{42}, 32))
+	if err != nil || !ok || session != (flash.Session{RefreshToken: "synthetic-refresh-token-two", StartDate: "2026-12-01"}) {
+		t.Fatalf("session: ok=%v err=%v start=%s", ok, err, session.StartDate)
+	}
+	var stored string
+	if err := conn.QueryRow(`SELECT value FROM settings WHERE key = 'flash.session'`).Scan(&stored); err != nil || strings.Contains(stored, "synthetic") {
+		t.Fatalf("session stored in plain text (err %v)", err)
+	}
+	resp := doJSON(t, "GET", srv.URL+"/api/data-sources", nil)
+	defer resp.Body.Close()
+	var sources []struct {
+		Provider string `json:"provider"`
+		Name     string `json:"name"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&sources); err != nil || len(sources) != 1 || sources[0].Provider != "flash" || sources[0].Name != "Benefits" {
+		t.Fatalf("connections: %+v %v", sources, err)
+	}
+}
+
+func TestPluggySettingsReportOnlyWhetherTheyAreConfigured(t *testing.T) {
+	srv, _ := newTestServer(t)
+	get := func() string {
+		t.Helper()
+		resp := doJSON(t, "GET", srv.URL+"/api/settings/pluggy", nil)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("GET: %d %v", resp.StatusCode, err)
+		}
+		return strings.TrimSpace(string(body))
+	}
+	if got := get(); got != `{"configured":false}` {
+		t.Fatalf("before saving: %s", got)
+	}
+	doJSON(t, "PUT", srv.URL+"/api/settings/pluggy", map[string]any{"pluggy_client_id": "id", "pluggy_client_secret": "secret"}).Body.Close()
+	if got := get(); got != `{"configured":true}` {
+		t.Fatalf("after saving: %s", got)
+	}
+}
+
+func TestFlashAccountsAreNamedAndSelectedByTheOwner(t *testing.T) {
+	srv, conn := newTestServer(t)
+	ctx, key := context.Background(), bytes.Repeat([]byte{42}, 32)
+	some, zero := decimal.RequireFromString("12.5"), decimal.Zero
+	now := time.Now()
+	found := []flash.Account{
+		{ID: "e:used", Company: "Example", Balance: &some, LastMovement: now},
+		{ID: "e:spent", Company: "Example", Balance: &zero, LastMovement: now.Add(-time.Hour)},
+	}
+	if _, err := flash.NewStore(conn, key).MergeAccounts(ctx, found, nil); err != nil {
+		t.Fatal(err)
+	}
+	insertAccount(t, conn, "BANK", "Flash · Benefício 1", nil, nil)
+	for _, statement := range []string{`UPDATE data_sources SET provider = 'flash'`, `UPDATE financial_accounts SET external_id = 'e:used'`} {
+		if _, err := conn.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func(want int, accounts ...map[string]any) {
+		t.Helper()
+		resp := doJSON(t, "PUT", srv.URL+"/api/settings/flash/accounts", map[string]any{"accounts": accounts})
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("PUT: %d, want %d", resp.StatusCode, want)
+		}
+	}
+	put(422, map[string]any{"id": "e:used", "name": " ", "selected": true})
+	put(422, map[string]any{"id": "missing", "name": "x", "selected": true})
+	put(422, map[string]any{"id": "e:used", "name": "Meal", "selected": false}) // already imported
+	put(200, map[string]any{"id": "e:used", "name": "Meal", "selected": true}, map[string]any{"id": "e:spent", "name": "Flex", "selected": true})
+
+	// What the owner saw and left out stays out, whatever its balance becomes.
+	put(200, map[string]any{"id": "e:spent", "name": "Flex", "selected": false})
+	found[1].Balance = &some
+	merged, err := flash.NewStore(conn, key).MergeAccounts(ctx, found, nil)
+	if err != nil || merged[1].Selected {
+		t.Fatalf("a benefit left out was selected: %+v %v", merged, err)
+	}
+	put(200, map[string]any{"id": "e:spent", "name": "Flex", "selected": true})
+
+	resp := doJSON(t, "GET", srv.URL+"/api/settings/flash/accounts", nil)
+	defer resp.Body.Close()
+	var got []struct {
+		Name     string  `json:"name"`
+		Balance  *string `json:"balance"`
+		Selected bool    `json:"selected"`
+		Imported bool    `json:"imported"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || len(got) != 2 {
+		t.Fatalf("accounts: %+v %v", got, err)
+	}
+	if got[0].Name != "Meal" || *got[0].Balance != "12.50" || !got[0].Imported || got[1].Name != "Flex" || !got[1].Selected || got[1].Imported {
+		t.Fatalf("accounts: %+v", got)
+	}
+	var name string
+	if err := conn.QueryRow(`SELECT name FROM financial_accounts`).Scan(&name); err != nil || name != "Flash · Meal" {
+		t.Fatalf("account name %q %v", name, err)
+	}
+}
+
+func TestFlashSessionReplacesAnUnreadableOne(t *testing.T) {
+	srv, conn := newTestServer(t)
+	ctx, key, lost := context.Background(), bytes.Repeat([]byte{42}, 32), bytes.Repeat([]byte{9}, 32)
+	if err := flash.SaveSession(ctx, conn, lost, flash.Session{RefreshToken: "synthetic-refresh-token-old", StartDate: "2026-01-02"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := flash.NewStore(conn, lost).MergeAccounts(ctx, []flash.Account{{ID: "e:meal", LastMovement: time.Now()}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	resp := doJSON(t, "PUT", srv.URL+"/api/settings/flash", map[string]any{"session": "synthetic-refresh-token-new"})
+	defer resp.Body.Close()
+	var got map[string]bool
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || resp.StatusCode != 200 || !got["start_date_lost"] {
+		t.Fatalf("status %d, body %v, err %v", resp.StatusCode, got, err)
+	}
+	if session, ok, err := flash.LoadSession(ctx, conn, key); err != nil || !ok || session.RefreshToken != "synthetic-refresh-token-new" {
+		t.Fatalf("session not replaced: ok=%v err=%v", ok, err)
+	}
+	if accounts, err := flash.LoadAccounts(ctx, conn, key); err != nil || len(accounts) != 0 {
+		t.Fatalf("accounts: %v %v", accounts, err)
 	}
 }

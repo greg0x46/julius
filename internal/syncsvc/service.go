@@ -31,6 +31,7 @@ var safeMessages = map[string]string{
 	"provider_rate_limited":          "Financial provider rate limit was exceeded",
 	"provider_request_failed":        "Financial provider rejected a read request",
 	"invalid_provider_payload":       "The provider returned data that could not be processed safely",
+	"payment_not_divided":            "A payment made with several benefits is waiting for the whole statement to be readable",
 	"unsafe_account_association":     "A transaction could not be linked safely to its account",
 	"unsafe_investment_association":  "An investment transaction could not be linked safely to its investment",
 	"account_transactions_failed":    "Transactions for this account could not be processed",

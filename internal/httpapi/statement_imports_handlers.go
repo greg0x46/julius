@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/greg0x46/julius/internal/datasources"
 	"github.com/greg0x46/julius/internal/db"
 	dbtypes "github.com/greg0x46/julius/internal/db/types"
 	"github.com/greg0x46/julius/internal/ledger"
@@ -144,6 +145,43 @@ func sameStatementBalance(stored, incoming string) bool {
 	a, aErr := decimal.NewFromString(stored)
 	b, bErr := decimal.NewFromString(incoming)
 	return aErr == nil && bErr == nil && a.Equal(b)
+}
+
+// matchesSyncedMovement says whether a connection probably brought the same
+// movement. The file has no seconds, so the whole minute is searched, and Flash
+// may have shared the payment among benefits, each with a part of the amount.
+func matchesSyncedMovement(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, row statementimport.Row) (bool, error) {
+	minute, err := db.ParseTime(row.OccurredAt)
+	if err != nil {
+		return false, nil
+	}
+	amount, err := decimal.NewFromString(row.Amount)
+	if err != nil {
+		return false, nil
+	}
+	rows, err := q.QueryContext(ctx, `SELECT ds.provider, ft.amount FROM financial_transactions ft JOIN data_sources ds ON ds.id=ft.source_id WHERE ds.provider IN `+datasources.SyncableSQL+` AND ft.deleted_at IS NULL AND ft.occurred_at>=? AND ft.occurred_at<? AND LOWER(TRIM(ft.description))=LOWER(TRIM(?))`,
+		db.FormatTime(minute), db.FormatTime(minute.Add(time.Minute)), row.Description)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var provider string
+		var stored *decimal.Decimal
+		if err := rows.Scan(&provider, dbtypes.Decimal(&stored)); err != nil {
+			return false, err
+		}
+		if stored == nil {
+			continue
+		}
+		share := provider == datasources.ProviderFlash && stored.Sign() == amount.Sign() && stored.Abs().LessThan(amount.Abs())
+		if share || stored.Equal(amount) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // amountSpellings lists the text forms one statement amount can have in the
@@ -309,21 +347,18 @@ func classifyStatement(ctx context.Context, q interface {
 					}
 				}
 			}
-			// The amount is matched under every spelling it may be stored with;
-			// occurred_at stays an equality so the lookup remains selective.
-			in, amountArgs := db.InClause(amountSpellings(row.Amount))
-			var similarPluggy int
-			args := append([]any{row.OccurredAt}, amountArgs...)
-			err := q.QueryRowContext(ctx, `SELECT 1 FROM financial_transactions ft JOIN data_sources ds ON ds.id=ft.source_id WHERE ds.provider='pluggy' AND ft.deleted_at IS NULL AND ft.occurred_at=? AND ft.amount IN (`+in+`) AND LOWER(TRIM(ft.description))=LOWER(TRIM(?)) LIMIT 1`, append(args, row.Description)...).Scan(&similarPluggy)
-			if err == nil {
-				row.Warnings = append(row.Warnings, "possível correspondência com conexão automática")
-			} else if err != sql.ErrNoRows {
+			similar, err := matchesSyncedMovement(ctx, q, *row)
+			if err != nil {
 				return err
 			}
+			if similar {
+				row.Warnings = append(row.Warnings, "possível correspondência com conexão automática")
+			}
 			if accountID != "" {
-				var similar int
-				args = append([]any{accountID, row.OccurredAt}, amountArgs...)
-				err = q.QueryRowContext(ctx, `SELECT 1 FROM financial_transactions WHERE account_id=? AND origin='manual' AND deleted_at IS NULL AND occurred_at=? AND amount IN (`+in+`) AND LOWER(TRIM(description))=LOWER(TRIM(?)) LIMIT 1`, append(args, row.Description)...).Scan(&similar)
+				var manual int
+				in, amountArgs := db.InClause(amountSpellings(row.Amount))
+				args := append([]any{accountID, row.OccurredAt}, amountArgs...)
+				err := q.QueryRowContext(ctx, `SELECT 1 FROM financial_transactions WHERE account_id=? AND origin='manual' AND deleted_at IS NULL AND occurred_at=? AND amount IN (`+in+`) AND LOWER(TRIM(description))=LOWER(TRIM(?)) LIMIT 1`, append(args, row.Description)...).Scan(&manual)
 				if err == nil {
 					row.Warnings = append(row.Warnings, "possível correspondência com lançamento manual")
 				} else if err != sql.ErrNoRows {

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -315,6 +316,35 @@ func TestStatementSimilarWarningsMatchStoredAmountScale(t *testing.T) {
 				if got, want := p.hasWarning(w), w == c.want; got != want {
 					t.Fatalf("warning %q present=%v, want %v (rows %+v)", w, got, want, p.Rows)
 				}
+			}
+		})
+	}
+}
+
+func TestStatementWarnsAboutASyncedFlashMovement(t *testing.T) {
+	for name, c := range map[string]struct {
+		amount string
+		want   bool
+	}{
+		"same payment":       {"-10", true},
+		"share of a divided": {"-4.50", true},
+		"larger payment":     {"-11", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn := newStatementTestDB(t)
+			insertPluggyStatementRow(t, conn, "Café", c.amount, cafeOccurredAt)
+			at, err := db.ParseTime(cafeOccurredAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, statement := range []string{`UPDATE data_sources SET provider = 'flash' WHERE provider = 'pluggy'`,
+				`UPDATE financial_transactions SET occurred_at = '` + db.FormatTime(at.Add(42*time.Second)) + `'`} {
+				if _, err := conn.Exec(statement); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if p := previewStatementFile(t, conn, flashFile(rowCafe), nil); p.hasWarning(warnPluggyMatch) != c.want {
+				t.Fatalf("warning = %v, want %v", !c.want, c.want)
 			}
 		})
 	}

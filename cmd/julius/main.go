@@ -26,6 +26,7 @@ import (
 	"github.com/greg0x46/julius/internal/automation"
 	"github.com/greg0x46/julius/internal/categories"
 	"github.com/greg0x46/julius/internal/db"
+	"github.com/greg0x46/julius/internal/flash"
 	"github.com/greg0x46/julius/internal/httpapi"
 	"github.com/greg0x46/julius/internal/investments"
 	"github.com/greg0x46/julius/internal/ledger"
@@ -170,6 +171,7 @@ func main() {
 	} else {
 		go worker.Run(ctx, conn, secrets, worker.Config{
 			Pluggy:                pluggy.DefaultConfig(),
+			Flash:                 flash.DefaultConfig(),
 			OnTransactionUpserted: automation.NewTransactionHook(ledger.OnIgnored),
 			OnTransactionRemoved:  ledger.OnSyncedRemoved,
 		})
