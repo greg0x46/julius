@@ -53,7 +53,7 @@ func NewHandler(enabled bool, config auth.Config, store *auth.Store, operations 
 	})
 	server.AddReceivingMiddleware(oauth.permissions(nil))
 	registerReadTools(server, store.DB)
-	httpapi.RegisterMCPPlanningTools(server, store.DB)
+	httpapi.RegisterMCPPlanningTools(server, store.DB, registerPortfolioApp(server))
 	oauth.registerWrites(server)
 	var ops Operations
 	if len(operations) > 0 {

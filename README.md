@@ -19,7 +19,7 @@ Julius is a self-hosted personal finance app that brings your accounts, transact
 - **Investments & net worth** — portfolio positions, performance, and cash plus investments over time.
 - **Automatic market data** — scheduled quote updates and historical prices for supported B3-listed stocks, units, FIIs, ETFs, BDRs, and crypto assets, with fallback across Yahoo Finance, brapi, and CoinGecko according to market coverage.
 - **Multi-currency** — account currencies and consolidated reports in BRL using FX rates; missing rates leave affected valuations unavailable rather than guessing a total.
-- **MCP** — optional integration for AI clients, with scoped financial reads and separately authorized financial writes requiring owner approval.
+- **MCP** — optional integration for AI clients, with scoped financial reads and separately authorized financial writes requiring owner approval. Clients with MCP Apps support can show an [interactive portfolio view](docs/development/mcp-tools.md#optional-mcp-apps-view).
 
 ## Why Julius?
 
