@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.21.0 — 2026-12-22
+
+### Features
+
+- **investments:** Record manual movements for provider holdings ([#242](https://github.com/greg0x46/julius/pull/242))
+
 ## v0.20.4 — 2026-11-09
 
 ### Fixes
