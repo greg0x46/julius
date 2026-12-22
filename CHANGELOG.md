@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.24.2 — 2026-12-22
+
+### Fixes
+
+- **ui:** Align account deletion controls and confirmation with the account summary
+
 ## v0.24.1 — 2026-12-22
 
 ### Fixes
