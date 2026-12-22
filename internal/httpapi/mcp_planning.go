@@ -465,5 +465,7 @@ func mcpBuildTimeline(ctx context.Context, conn *sql.DB, in mcpTimelineInput) (m
 	out.PeriodTotals.Reporting = &out.Series.Reporting
 	v.series(&out.Series)
 	v.fields(&out.PeriodTotals.Income, &out.PeriodTotals.Expense, &out.PeriodTotals.Result)
+	out.PeriodTotals.Realized = periodFlowToDTO(s.Realized, v)
+	out.PeriodTotals.Projected = periodFlowToDTO(s.Projected, v)
 	return out, nil
 }

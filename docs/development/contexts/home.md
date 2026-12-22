@@ -171,11 +171,12 @@ Privacy mode removes the chart and date inspector.
   end-of-day balance on the last day, still including what has not happened).
   Same request as the allowance; the stale-rate notice is the allowance card's.
 - `PeriodBalanceCard` — balance, inflows and outflows of the selected period
-  (`period_totals`), with historical BRL consolidation, explicit missing-rate
+  (`period_totals.realized`, the same totals as the transactions page, plus
+  investment income/costs recorded outside the ledger), with historical BRL consolidation, explicit missing-rate
   states and expandable native currency totals for mixed-currency periods. No
-  longer the page hero: one compact line (result, entradas, saídas); the
-  "incluindo cenários ativos" note is hidden on a phone unless the period is
-  empty.
+  longer the page hero: one compact line (result, entradas, saídas). A
+  small "Ainda previsto" note shows `period_totals.projected` (unrealized
+  recurrences, plan installments and active scenarios) when there is any.
 - `NegativeBalanceAlert` — warning band (warning tokens) "O saldo fica negativo
   em DD/MM se nada mudar. Ponto mais baixo: … em DD/MM." with an inline link to
   the period's transactions. The lowest point is left out when it is the last

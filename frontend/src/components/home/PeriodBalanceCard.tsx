@@ -17,21 +17,22 @@ import { UnavailableState } from "../AsyncState";
 import { Section } from "../layout";
 import { Money } from "../shared/Money";
 
+const isZero = (value: string) => /^-?0*(\.0*)?$/.test(value);
+
 // Entradas and saídas arrive as unsigned magnitudes, so the direction is
 // stated; a zero total stays unsigned and untinted ("+R$ 0,00" would claim
 // something happened).
 function FlowFigure({ value, direction }: { value: string; direction: "inflow" | "outflow" }) {
-  const zero = /^-?0*(\.0*)?$/.test(value);
-  return zero ? <Money value={value} tone="neutral" /> : <Money value={value} tone="flow" direction={direction} />;
+  return isZero(value) ? <Money value={value} tone="neutral" /> : <Money value={value} tone="flow" direction={direction} />;
 }
 
 /**
  * The selected period's result with entradas and saídas on one compact line
- * (each figure a link to the matching transactions). It is no longer the page
- * hero — the daily allowance is. There is no share bar between them:
- * the two figures already say it, and a green/red bar would paint an ordinary
- * outflow in the colour reserved for trouble. The scenario caveat is small
- * print under the figure, never a sentence above it.
+ * (each figure a link to the matching transactions, whose totals are the same).
+ * It is no longer the page hero — the daily allowance is. There is no share
+ * bar between them: the two figures already say it, and a green/red bar would
+ * paint an ordinary outflow in the colour reserved for trouble. What is only
+ * planned is small print under the figures, never part of them.
  */
 export function PeriodBalanceCard({ period }: { period: Period }) {
   const { t } = useTranslation();
@@ -49,19 +50,19 @@ export function PeriodBalanceCard({ period }: { period: Period }) {
     [referenceDate, bounds],
   );
   const timeline = useTimeline(params, bounds !== null);
-  // periodTotals — not the daily points — is what matches the transactions
-  // page: it walks every real (and, with active scenarios, projected) entry
-  // in the window, the same income/expense basis Query's totals use
-  // (Included, not just MovesCash), so a same-owner transfer or a settled
-  // credit-card purchase is counted exactly once, on the right side. The
-  // points, by contrast, drop a settled purchase entirely once its bill is
-  // paid (see internal/timeline's cashEntries) — correct for the balance
-  // curve, wrong for an entradas/saídas total.
-  const totals = timeline.periodTotals;
+  // `realized` — not the daily points, nor the window total — is what matches
+  // the transactions page: points drop a card purchase once its bill is paid,
+  // and the window total also counts planned events.
+  const totals = timeline.periodTotals?.realized;
+  const projected = timeline.periodTotals?.projected;
   const inflow = totals?.income ?? null;
   const outflow = totals?.expense ?? null;
   const balance = totals?.result ?? null;
-  const empty = inflow === "0.00" && outflow === "0.00";
+  const planned = [
+    { value: projected?.income ?? "0", direction: "inflow" as const, label: t("inflows") },
+    { value: projected?.expense ?? "0", direction: "outflow" as const, label: t("outflows") },
+  ].filter((flow) => !isZero(flow.value));
+  const empty = inflow !== null && outflow !== null && isZero(inflow) && isZero(outflow) && planned.length === 0;
   const isLoading = timeline.isLoading || rangeLoading;
   const error = timeline.error ?? rangeError;
 
@@ -129,10 +130,18 @@ export function PeriodBalanceCard({ period }: { period: Period }) {
             </dd>
           </div>
         </dl>
-        {/* The scenario caveat is small print, and only where there is room for it. */}
-        <p className={`period-balance-note ${empty ? "" : "is-optional"}`}>
-          {empty ? t("noPeriodActivity") : t("periodResultHint")}
-        </p>
+        {empty && <p className="period-balance-note">{t("noPeriodActivity")}</p>}
+        {planned.length > 0 && (
+          <p className="period-balance-note">
+            {t("stillPlanned")}{" "}
+            {planned.map((flow, index) => (
+              <span key={flow.direction} className="period-balance-planned">
+                {index > 0 && " · "}
+                {flow.label} <Money value={flow.value} tone="flow" direction={flow.direction} />
+              </span>
+            ))}
+          </p>
+        )}
         <ReportingDetails report={totals?.reporting} totals={totals?.totals} />
       </section>
     </ReportValuation>

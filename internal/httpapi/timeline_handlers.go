@@ -117,6 +117,34 @@ type periodTotalsDTO struct {
 	Income    string             `json:"income"`
 	Expense   string             `json:"expense"`
 	Result    string             `json:"result"`
+	// Realized + Projected split the window: what the transactions page
+	// totals, and planned events still to happen. Realized is absent when
+	// some of its amounts have no rate.
+	Realized  *periodFlowDTO `json:"realized,omitempty"`
+	Projected *periodFlowDTO `json:"projected,omitempty"`
+}
+
+type periodFlowDTO struct {
+	Totals    []reporting.Totals `json:"totals"`
+	Reporting reporting.Summary  `json:"reporting"`
+	Income    string             `json:"income"`
+	Expense   string             `json:"expense"`
+	Result    string             `json:"result"`
+}
+
+func periodFlowToDTO(f timeline.PeriodFlow, v valuationDTO) *periodFlowDTO {
+	if f.Reporting.Missing > 0 {
+		return nil
+	}
+	dto := &periodFlowDTO{
+		Totals: f.Totals, Reporting: f.Reporting,
+		Income:  money.CanonicalDecimal(f.Income),
+		Expense: money.CanonicalDecimal(f.Expense),
+		Result:  money.CanonicalDecimal(f.Result),
+	}
+	v.summary(&dto.Reporting)
+	v.fields(&dto.Income, &dto.Expense, &dto.Result)
+	return dto
 }
 
 func periodTotalsToDTO(t timeline.PeriodTotals) periodTotalsDTO {
@@ -270,6 +298,8 @@ func handleGetTimeline(conn *sql.DB) http.HandlerFunc {
 		valuation.series(&response.Base)
 		valuation.fields(&response.PeriodTotals.Income, &response.PeriodTotals.Expense, &response.PeriodTotals.Result)
 		response.PeriodTotals.Reporting = &response.Base.Reporting
+		response.PeriodTotals.Realized = periodFlowToDTO(series.Realized, valuation)
+		response.PeriodTotals.Projected = periodFlowToDTO(series.Projected, valuation)
 		if response.Simulation != nil {
 			valuation.series(response.Simulation)
 		}

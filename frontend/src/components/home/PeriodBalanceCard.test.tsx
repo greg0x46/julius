@@ -12,7 +12,10 @@ vi.mock("../../hooks/useTimeline");
 
 const period = { from: "2026-10-01", to: "2026-10-31" };
 
-function mockTotals(totals: { income: string; expense: string; result: string }, currencyCode = "BRL") {
+type Flow = { income: string; expense: string; result: string };
+const nothing: Flow = { income: "0", expense: "0", result: "0" };
+
+function mockTotals(realized: Flow, currencyCode = "BRL", projected: Flow = nothing) {
   vi.mocked(homePeriodBounds.useHomePeriodBounds).mockReturnValue({
     bounds: period,
     wholePeriod: false,
@@ -24,7 +27,8 @@ function mockTotals(totals: { income: string; expense: string; result: string },
     valuation: { currency_code: currencyCode },
  currencyCode,
  base: null,
-    periodTotals: totals,
+    // The window total is deliberately different: it must never be shown.
+    periodTotals: { income: "9", expense: "9", result: "9", realized, projected },
     simulation: null,
     scenarioImpacts: [],
     isLoading: false,
@@ -44,15 +48,32 @@ function renderCard() {
 describe("PeriodBalanceCard", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("leads with the period result and says scenarios are included", () => {
+  it("leads with the realized result and adds nothing when nothing is planned", () => {
     mockTotals({ income: "14160.00", expense: "16961.07", result: "-2801.07" });
     renderCard();
 
     expect(screen.getByText("Resultado do período")).toBeVisible();
     expect(screen.getByText("-R$ 2.801,07")).toBeVisible();
-    // The caveat matches the backend: active scenarios are part of the totals.
-    expect(screen.getByText(/incluindo cenários ativos/)).toBeVisible();
-    expect(screen.queryByText(/sem cenários hipotéticos/)).toBeNull();
+    expect(screen.queryByText(/Ainda previsto/)).toBeNull();
+  });
+
+  it("keeps planned amounts apart from the realized figures", () => {
+    mockTotals({ income: "300.00", expense: "100.00", result: "200.00" }, "BRL", { income: "50.00", expense: "0", result: "50.00" });
+    renderCard();
+
+    expect(screen.getByText("+R$ 200,00")).toBeVisible();
+    expect(screen.getByRole("link", { name: /Entradas: R\$\s300,00/ })).toBeVisible();
+    const note = screen.getByText(/Ainda previsto/);
+    expect(note).toHaveTextContent("Ainda previsto: Entradas +R$ 50,00");
+    expect(note).not.toHaveTextContent("Saídas");
+  });
+
+  it("does not call a period with only planned amounts empty", () => {
+    mockTotals(nothing, "BRL", { income: "50.00", expense: "20.00", result: "30.00" });
+    renderCard();
+
+    expect(screen.queryByText("Nenhuma movimentação no período")).toBeNull();
+    expect(screen.getByText(/Ainda previsto/)).toHaveTextContent("Entradas +R$ 50,00 · Saídas -R$ 20,00");
   });
 
   it("keeps entradas and saídas as links to the matching transactions", () => {

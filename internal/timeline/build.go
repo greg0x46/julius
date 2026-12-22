@@ -213,7 +213,7 @@ func realEntries(ctx context.Context, q Querier, items []transactions.Item, refe
 		eventKey := "transaction:" + item.ID
 		if creditAccounts[item.Account.ID] {
 			signal := cardSignals[item.ID]
-			date = dates.Day(dueDates.ProjectedEntryDate(item.Account.ID, *item.OccurredAt, signal.Metadata, signal.IsPaymentLeg))
+			date = dates.Day(dueDates.ProjectedEntryDate(item.Account.ID, item.OccurredAt.In(loc), signal.Metadata, signal.IsPaymentLeg))
 			tier = TierConfirmado
 			if date.Before(reference) {
 				bills.unwalked[eventKey] = true
@@ -397,53 +397,32 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 	})
 	lowest, firstNegative := lowestAndFirstNegative(points, reference)
 
-	var coverage reporting.Accumulator
-	raw := map[string]*reporting.Accumulator{}
+	var flow, projected flowTotals
 	for _, e := range entries {
-		original := reportingAmount(e)
-		currency := reporting.ReferenceCurrency
+		original, currency := reportingAmount(e), reporting.ReferenceCurrency
 		if e.OriginalReportableAmount != nil {
-			original = *e.OriginalReportableAmount
-			currency = e.OriginalCurrency
+			original, currency = *e.OriginalReportableAmount, e.OriginalCurrency
 		}
-		if !original.IsZero() {
-			if raw[currency] == nil {
-				raw[currency] = &reporting.Accumulator{}
-			}
-			direction := money.Inflow
-			if original.IsNegative() {
-				direction = money.Outflow
-			}
-			raw[currency].Add(reporting.Conversion{Amount: &original, Status: "complete"}, direction)
+		conversion := reporting.Conversion{Status: "unavailable", Issue: e.ReportingIssue}
+		if e.ReportingStatus != "unavailable" {
+			amount := reportingAmount(e)
+			conversion = reporting.Conversion{Amount: &amount, Status: e.ReportingStatus}
 		}
-		if e.ReportingStatus == "unavailable" {
-			coverage.Add(reporting.Conversion{Status: "unavailable", Issue: e.ReportingIssue}, money.Unclassified)
-			continue
+		flow.add(conversion, original, currency)
+		if e.Source != SourceReal && e.Source != SourceInvestment {
+			projected.add(conversion, original, currency)
 		}
-		amount := reportingAmount(e)
-		if amount.IsZero() {
-			continue
-		}
-		direction := money.Inflow
-		if amount.IsNegative() {
-			direction = money.Outflow
-		}
-		coverage.Add(reporting.Conversion{Amount: &amount, Status: e.ReportingStatus}, direction)
 	}
-	rawTotals := make([]reporting.Totals, 0, len(raw))
-	for currency, a := range raw {
-		totals := *a.Summary().Totals
-		totals.CurrencyCode = currency
-		rawTotals = append(rawTotals, totals)
-	}
-	sort.Slice(rawTotals, func(i, j int) bool { return rawTotals[i].CurrencyCode < rawTotals[j].CurrencyCode })
-	if summary := coverage.Summary(); summary.Missing > 0 {
+	rawTotals := flow.native()
+	if summary := flow.coverage.Summary(); summary.Missing > 0 {
 		return Series{}, &reporting.IncompleteError{Coverage: summary, Totals: rawTotals}
 	}
 	return Series{
 		Totals:           rawTotals,
-		Reporting:        coverage.Summary(),
+		Reporting:        flow.coverage.Summary(),
 		BalanceReporting: balanceReporting,
+		Realized:         realizedTotals(items, entries, from, to, loc),
+		Projected:        projected.period(),
 		Points:           points,
 		Entries:          entries,
 		StartingBalance:  balance,

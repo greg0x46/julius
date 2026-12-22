@@ -46,7 +46,7 @@ func GetItem(ctx context.Context, q Querier, id string) (item Item, found bool, 
 	if err != nil {
 		return Item{}, false, fmt.Errorf("read transactions period basis preference: %w", err)
 	}
-	billDueDates, err := fetchBillDueDates(ctx, q)
+	dueDates, err := FetchCardDueDates(ctx, q)
 	if err != nil {
 		return Item{}, false, err
 	}
@@ -73,7 +73,7 @@ func GetItem(ctx context.Context, q Querier, id string) (item Item, found bool, 
 
 	// GroupNone/UTC: buildView only consults the request for grouping, which
 	// a single row by id has no use for.
-	v, err := buildView(r, QueryRequest{Timezone: "UTC", GroupBy: money.GroupNone}, periodBasis, billDueDates)
+	v, err := buildView(r, QueryRequest{Timezone: "UTC", GroupBy: money.GroupNone}, periodBasis, dueDates)
 	if err != nil {
 		return Item{}, false, err
 	}

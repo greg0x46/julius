@@ -61,6 +61,8 @@ type row struct {
 	categoryIcon     *string
 	categoryColor    *string
 	linkedTransfer   bool
+	// isPaymentLeg: see categories.IsCardPaymentTransaction.
+	isPaymentLeg bool
 }
 
 // view is a row with every rule from package money already applied. Query
@@ -97,7 +99,8 @@ const viewSelect = `
 	SELECT
 		ft.id, ft.account_id, ft.external_id, ft.origin, ds.provider, ft.description, ft.amount,
 		ft.amount_in_account_currency, ft.currency_code, ft.occurred_at,
-		ft.provider_status, ft.movement_type, ft.source_category, ft.credit_card_metadata,
+		ft.provider_status, ft.movement_type, ft.source_category, ft.source_category_id,
+		ft.operation_type_additional_info, ft.credit_card_metadata,
 		fa.name, fa.institution, fa.currency_code, fa.account_type,
 		tid.state, tid.changed_at, tid.origin, tid.rule_name,
 		tcd.category_id, tcd.changed_at, tcd.origin,
@@ -120,7 +123,7 @@ func fetchAllViews(ctx context.Context, q Querier, query QueryRequest) ([]view, 
 	if err != nil {
 		return nil, fmt.Errorf("read transactions period basis preference: %w", err)
 	}
-	billDueDates, err := fetchBillDueDates(ctx, q)
+	dueDates, err := FetchCardDueDates(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +140,7 @@ func fetchAllViews(ctx context.Context, q Querier, query QueryRequest) ([]view, 
 		if err != nil {
 			return nil, err
 		}
-		v, err := buildView(r, query, periodBasis, billDueDates)
+		v, err := buildView(r, query, periodBasis, dueDates)
 		if err != nil {
 			return nil, err
 		}
@@ -170,35 +173,6 @@ func (v view) reportableAmount() decimal.Decimal {
 	return v.effective.Value.Abs().Sub(v.investmentTransfer)
 }
 
-// fetchBillDueDates loads every synced bill's due date, keyed by
-// "<account_id>\x00<external_id>" so effectiveDate can look one up by the
-// billId parsed out of a transaction's credit_card_metadata without a SQL
-// join — consistent with this package doing all its grouping/filtering in Go
-// (see the view doc comment above).
-func fetchBillDueDates(ctx context.Context, q Querier) (map[string]time.Time, error) {
-	rows, err := q.QueryContext(ctx, `SELECT account_id, external_id, due_date FROM financial_bills WHERE due_date IS NOT NULL`)
-	if err != nil {
-		return nil, fmt.Errorf("query financial_bills: %w", err)
-	}
-	defer rows.Close()
-
-	dueDates := make(map[string]time.Time)
-	for rows.Next() {
-		var accountID, externalID string
-		var dueDate *time.Time
-		if err := rows.Scan(dbtypes.ID(&accountID), dbtypes.ID(&externalID), dbtypes.Date(&dueDate)); err != nil {
-			return nil, err
-		}
-		if dueDate != nil {
-			dueDates[accountID+"\x00"+externalID] = *dueDate
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return dueDates, nil
-}
-
 func scanRow(rows *sql.Rows) (row, error) {
 	var (
 		r                          row
@@ -208,6 +182,8 @@ func scanRow(rows *sql.Rows) (row, error) {
 		providerStatus             sql.NullString
 		movementType               sql.NullString
 		sourceCategory             sql.NullString
+		sourceCategoryID           sql.NullString
+		additionalInfo             sql.NullString
 		creditCardMetadata         sql.NullString
 		description                sql.NullString
 		accountName                sql.NullString
@@ -229,7 +205,7 @@ func scanRow(rows *sql.Rows) (row, error) {
 	err := rows.Scan(
 		dbtypes.ID(&r.id), dbtypes.ID(&r.accountID), dbtypes.ID(&externalID), &r.origin, &sourceProvider, &description, dbtypes.Decimal(&r.amount),
 		dbtypes.Decimal(&r.amountInAccountCurrency), &currencyCode, dbtypes.Time(&r.occurredAt),
-		&providerStatus, &movementType, &sourceCategory, &creditCardMetadata,
+		&providerStatus, &movementType, &sourceCategory, dbtypes.ID(&sourceCategoryID), &additionalInfo, &creditCardMetadata,
 		&accountName, &accountInstitution, &accountCurrencyCode, &accountType,
 		&inclusionState, dbtypes.Time(&r.inclusionChangedAt), &inclusionOrigin, &inclusionRuleName,
 		dbtypes.ID(&categoryDecisionCategoryID), dbtypes.Time(&r.categoryDecisionChangedAt), &categoryDecisionOrigin,
@@ -247,6 +223,7 @@ func scanRow(rows *sql.Rows) (row, error) {
 	r.movementType = nullString(movementType)
 	r.sourceCategory = nullString(sourceCategory)
 	r.creditCardMetadata = nullString(creditCardMetadata)
+	r.isPaymentLeg = categories.IsCardPaymentTransaction(movementType.String, sourceCategory.String, sourceCategoryID.String, additionalInfo.String)
 	r.accountName = nullString(accountName)
 	r.accountInstitution = nullString(accountInstitution)
 	r.accountCurrencyCode = nullString(accountCurrencyCode)
@@ -275,7 +252,7 @@ func nullString(ns sql.NullString) *string {
 	return &ns.String
 }
 
-func buildView(r row, query QueryRequest, periodBasis string, billDueDates map[string]time.Time) (view, error) {
+func buildView(r row, query QueryRequest, periodBasis string, dueDates CardDueDates) (view, error) {
 	classification := money.Classify(r.movementType)
 	effective := money.SelectEffectiveMoney(r.amountInAccountCurrency, r.accountCurrencyCode, r.amount, r.currencyCode)
 
@@ -299,7 +276,7 @@ func buildView(r row, query QueryRequest, periodBasis string, billDueDates map[s
 	if err != nil {
 		loc = time.UTC // PeriodFor and computeDateBounds report an invalid zone
 	}
-	effectiveAt := effectiveDate(r, periodBasis, billDueDates, loc)
+	effectiveAt := effectiveDate(r, periodBasis, dueDates, loc)
 	period, err := money.PeriodFor(r.occurredAt, query.GroupBy, query.Timezone)
 	if err != nil {
 		return view{}, err
@@ -316,49 +293,24 @@ func buildView(r row, query QueryRequest, periodBasis string, billDueDates map[s
 	}, nil
 }
 
-// billIDMetadata is the subset of Pluggy's opaque credit_card_metadata JSON
-// effectiveDate reads — same "each consumer parses its own subset" pattern
-// as cardMetadata below.
-type billIDMetadata struct {
-	BillID *string `json:"billId"`
-}
-
-func parseBillID(raw *string) *string {
-	if raw == nil {
-		return nil
-	}
-	var meta billIDMetadata
-	if err := json.Unmarshal([]byte(*raw), &meta); err != nil {
-		return nil
-	}
-	return meta.BillID
-}
-
-// effectiveDate is which date period/matches bucket a transaction by. It's
-// row.occurredAt (the purchase date) unless the user opted into
-// settings.PeriodBasisPaidAt and this is a credit card transaction — in
-// which case it's the due date of the bill the purchase was actually posted
-// to (once Pluggy's sync has resolved one — see internal/pluggy's
-// credit-card-bills notes), or, until then, an estimate one calendar month
-// after the purchase (Pluggy typically posts a bill shortly before the
-// month it's due, so this is usually right; it self-corrects once the real
-// bill closes and a sync links it).
-func effectiveDate(r row, periodBasis string, billDueDates map[string]time.Time, loc *time.Location) *time.Time {
-	if periodBasis != settings.PeriodBasisPaidAt || r.accountType == nil || *r.accountType != "CREDIT" {
+// effectiveDate is which date matches buckets a transaction by: the purchase
+// date, or, for a credit card row under settings.PeriodBasisPaidAt, the due
+// date of the bill it is paid on. That is ProjectedEntryDate, the same day the
+// Timeline puts it on, so a purchase cannot fall in different months on
+// different screens. A card with no known bill has no cycle to follow and is
+// estimated one calendar month after the purchase.
+func effectiveDate(r row, periodBasis string, dueDates CardDueDates, loc *time.Location) *time.Time {
+	if periodBasis != settings.PeriodBasisPaidAt || r.accountType == nil || *r.accountType != "CREDIT" || r.occurredAt == nil {
 		return r.occurredAt
 	}
-	if billID := parseBillID(r.creditCardMetadata); billID != nil {
-		if due, ok := billDueDates[r.accountID+"\x00"+*billID]; ok {
-			// The due date is a calendar day: anchor it at local noon so
-			// the request zone's day bounds and FX day agree with it.
-			anchored := time.Date(due.Year(), due.Month(), due.Day(), 12, 0, 0, 0, loc)
-			return &anchored
-		}
-	}
-	if r.occurredAt == nil {
-		return nil
-	}
 	local := r.occurredAt.In(loc)
+	if dueDates.hasBills(r.accountID) {
+		due := dueDates.ProjectedEntryDate(r.accountID, local, r.creditCardMetadata, r.isPaymentLeg)
+		// The due date is a calendar day: anchor it at local noon so the
+		// request zone's day bounds and FX day agree with it.
+		anchored := time.Date(due.Year(), due.Month(), due.Day(), 12, 0, 0, 0, loc)
+		return &anchored
+	}
 	year, month := local.Year(), local.Month()+1
 	if month > time.December {
 		year, month = year+1, time.January

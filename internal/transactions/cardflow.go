@@ -92,6 +92,9 @@ func FetchCardDueDates(ctx context.Context, q Querier) (CardDueDates, error) {
 	return result, nil
 }
 
+// hasBills reports whether accountID has any known bill to infer a cycle from.
+func (d CardDueDates) hasBills(accountID string) bool { return len(d.byAccount[accountID]) > 0 }
+
 // cardTransactionMetadata is the subset of Pluggy's credit_card_metadata
 // this projection reads. billId identifies the closed bill a transaction
 // was assigned to; billForecastDate ("YYYY-MM") is Pluggy's own guess at

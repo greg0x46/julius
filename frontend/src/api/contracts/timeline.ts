@@ -66,7 +66,13 @@ export interface PeriodTotals {
   income: string;
   expense: string;
   result: string;
+  /** What the transactions page totals for the window; absent when a rate is missing. */
+  realized?: PeriodFlow;
+  /** Planned events of the window that have not happened yet. */
+  projected?: PeriodFlow;
 }
+
+export type PeriodFlow = Omit<PeriodTotals, "realized" | "projected">;
 
 export interface TimelineResponse extends ReportValuation {
   base: TimelineSeries;
@@ -188,6 +194,15 @@ function parseTimelineSeries(value: unknown): TimelineSeries {
 }
 
 function parsePeriodTotals(value: unknown): PeriodTotals {
+  const { realized, projected, ...flow } = requiredRecordWithOptionalKeys(value, ["income", "expense", "result"], ["reporting", "totals", "realized", "projected"], "Totais do período inválidos.");
+  return {
+    ...parsePeriodFlow(flow),
+    ...(realized === undefined ? {} : { realized: parsePeriodFlow(realized) }),
+    ...(projected === undefined ? {} : { projected: parsePeriodFlow(projected) }),
+  };
+}
+
+function parsePeriodFlow(value: unknown): PeriodFlow {
   const totals = requiredRecordWithOptionalKeys(value, ["income", "expense", "result"], ["reporting", "totals"], "Totais do período inválidos.");
   if (totals.totals !== undefined && !Array.isArray(totals.totals)) throw new TypeError("Totais por moeda inválidos.");
   return {

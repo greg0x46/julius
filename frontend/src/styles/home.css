@@ -456,11 +456,17 @@ a.home-tile.is-link:focus-visible {
   font-size: var(--fs-caption);
 }
 
-@media (max-width: 47.99rem) {
-  .period-balance-note.is-optional {
-    display: none;
-  }
+/* Muted and smaller than the figures above, which it is not part of. */
+.analysis-stack .period-balance-planned .money {
+  color: inherit;
+  font-size: inherit;
+}
 
+.period-balance-planned {
+  white-space: nowrap;
+}
+
+@media (max-width: 47.99rem) {
   /* Three figures on one line; the label may take two. */
   .period-balance-row {
     display: grid;

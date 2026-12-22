@@ -26,9 +26,9 @@ as maintained development references. Unimplemented proposals are not current co
   explicit separate fee is expense. Transfer participants and investment
   reconciliations are mutually exclusive.
 - Reporting `occurred_at` uses each provider installment's date. Under
-  `paid_at`, cards use the bill due date, otherwise transaction date plus one
-  clamped month; grouping/ordering retain occurrence dates. Projected cash
-  timing separately uses bill/cycle forecasts. Card debt is cycle-specific,
+  `paid_at`, cards use the same bill/cycle due date as projected cash timing
+  (transaction date plus one clamped month for a card with no known bill);
+  grouping/ordering retain occurrence dates. Card debt is cycle-specific,
   not the provider account balance.
 
 Inventory: [transactions](contexts/transactions.md),
