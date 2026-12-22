@@ -12,6 +12,7 @@ import (
 
 	"github.com/greg0x46/julius/internal/db"
 	dbtypes "github.com/greg0x46/julius/internal/db/types"
+	"github.com/greg0x46/julius/internal/rules"
 )
 
 // ErrNotFound is returned by Get/Update/SetActive/Delete when id has no
@@ -519,4 +520,55 @@ func setToSortedSlice(set map[string]bool) []string {
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
 	return out
+}
+
+// RenameAccounts points the conditions that equal an account's old name to its
+// new one, for renames the owner makes. A name another account still has is
+// left alone: the condition may be about that one.
+func RenameAccounts(ctx context.Context, q Querier, renames map[string]string) error {
+	key := func(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+	wanted := map[string]string{}
+	for old, name := range renames {
+		if key(old) != "" && key(old) != key(name) {
+			wanted[key(old)] = name
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	pairs := func(query string, args ...any) (map[string]string, error) {
+		rows, err := q.QueryContext(ctx, query, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		values := map[string]string{}
+		for rows.Next() {
+			var id, value string
+			if err := rows.Scan(dbtypes.ID(&id), &value); err != nil {
+				return nil, err
+			}
+			values[id] = value
+		}
+		return values, rows.Err()
+	}
+	names, err := pairs(`SELECT id, name FROM financial_accounts WHERE name IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		delete(wanted, key(name))
+	}
+	conditions, err := pairs(`SELECT id, value FROM automation_rule_conditions WHERE field = ? AND operator = ?`, rules.FieldAccount, rules.OperatorEquals)
+	if err != nil {
+		return err
+	}
+	for id, value := range conditions {
+		if name, ok := wanted[key(value)]; ok {
+			if _, err := q.ExecContext(ctx, `UPDATE automation_rule_conditions SET value = ? WHERE id = ?`, name, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

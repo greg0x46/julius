@@ -29,7 +29,7 @@ test("local components render every primary workspace and settings route", async
     ["/configuracoes/geral", "Geral"],
     ["/configuracoes/seguranca", "Segurança"],
     ["/configuracoes/ativos-de-investimento", "Ativos de investimento"],
-    ["/configuracoes/open-banking", "Open Banking"],
+    ["/configuracoes/conexoes", "Conexões"],
     ["/configuracoes/automacoes", "Automações"],
     ["/configuracoes/categorias", "Categorias"],
     ["/configuracoes/cenarios", "Cenários"],

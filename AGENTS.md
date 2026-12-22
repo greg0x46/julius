@@ -2,8 +2,8 @@
 
 Julius: self-hosted personal finance tracker for a single owner. One Go binary
 (`net/http`, no framework) with the React/TypeScript frontend embedded. SQLite
-by default, Postgres optional. Bank data comes from Pluggy (Open Finance) or
-manual/CSV entries. User-facing docs: [`docs/README.md`](docs/README.md). Formerly named
+by default, Postgres optional. Bank data comes from Pluggy (Open Finance), the
+Flash web session or manual/CSV entries. User-facing docs: [`docs/README.md`](docs/README.md). Formerly named
 Contadinho: the GitHub repo and some local paths still say `contadinho`.
 
 Keep comments brief; don’t restate what the code already makes clear.
@@ -37,7 +37,7 @@ internal/
   payables/ scenarios/ projections/ recurrences/ timeline/   debts, hypotheticals, projection
   goals/                   targets over a global metric; progress recomputed on read
   networth/ investments/ quotes/ marketdata/                 wealth (cash + investments), investments, prices
-  pluggy/ syncsvc/ worker/ datasources/ statementimport/     ingestion
+  pluggy/ flash/ syncsvc/ worker/ datasources/ statementimport/     ingestion
   auth/ settings/          owner account + sessions; encrypted secrets
   demo/                    synthetic data for the public demo (`julius demo seed`, `JULIUS_DEMO`)
   invariants/              cross-engine tests pinning the financial rules
@@ -213,5 +213,7 @@ once their checks pass.
   BRL cash aggregates exclude foreign currencies without rates.
 - Manual transactions are soft-deleted (`deleted_at`); category/inclusion event
   tables are append-only with `ON DELETE RESTRICT`.
+- Flash reports no benefit balance: its driver adds up the whole statement. A null
+  balance is unknown, never zero.
 - Sync runs are claimed atomically with a heartbeat lease, so several instances
   can share one Postgres; SQLite supports a single process only.

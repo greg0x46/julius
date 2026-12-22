@@ -1,5 +1,5 @@
 // Package datasources is the registry of provider connections: one row per
-// Pluggy item the app syncs. Everything financial is already keyed by
+// Pluggy item the app syncs, plus the Flash session. Everything financial is already keyed by
 // source_id, so a connection is the unit that owns accounts, transactions,
 // investments and bills — this package is what lets there be more than one of
 // them, and what a sync run resolves its item id from.
@@ -21,6 +21,22 @@ import (
 // ProviderPluggy is the Open Banking provider: the connections users manage on
 // the connections screen and that a sync run can refresh.
 const ProviderPluggy = "pluggy"
+
+// ProviderFlash is the Flash benefits card, synced with the owner's own web
+// session. There is at most one, registered when that session is saved.
+const ProviderFlash = "flash"
+
+// FlashItemID is the external id of the single Flash connection.
+const FlashItemID = "flash"
+
+// SyncableSQL is the SQL list of the providers a sync run can refresh; keep it
+// in step with IsSyncable.
+const SyncableSQL = `('pluggy', 'flash')`
+
+// IsSyncable reports whether sync runs can refresh the provider's connections.
+func IsSyncable(provider string) bool {
+	return provider == ProviderPluggy || provider == ProviderFlash
+}
 
 // ProviderFile marks the local accounts a statement import creates. They own
 // accounts and transactions like any connection but are never synced, and they
@@ -113,10 +129,16 @@ func ListByProvider(ctx context.Context, q Querier, provider string) ([]DataSour
 		`SELECT `+selectColumns+` FROM data_sources WHERE provider = ? ORDER BY created_at, id`, provider)
 }
 
+// ListSyncable returns the connections the user manages, of any provider.
+func ListSyncable(ctx context.Context, q Querier) ([]DataSource, error) {
+	return query(ctx, q,
+		`SELECT `+selectColumns+` FROM data_sources WHERE provider IN `+SyncableSQL+` ORDER BY created_at, id`)
+}
+
 // ListActive returns the connections a "sync everything" should cover.
 func ListActive(ctx context.Context, q Querier) ([]DataSource, error) {
 	return query(ctx, q,
-		`SELECT `+selectColumns+` FROM data_sources WHERE is_active = TRUE AND provider = 'pluggy' ORDER BY created_at, id`)
+		`SELECT `+selectColumns+` FROM data_sources WHERE is_active = TRUE AND provider IN `+SyncableSQL+` ORDER BY created_at, id`)
 }
 
 func query(ctx context.Context, q Querier, sqlText string, args ...any) ([]DataSource, error) {

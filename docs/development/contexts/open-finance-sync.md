@@ -31,8 +31,57 @@ coverage remains incomplete. See the [frontend reference](../frontend.md).
   escaped in request URLs; every wait (retry, rate limit) and raw-import write
   is tied to the run's context, so cancelling the run stops it promptly; response
   bodies are capped at 32 MiB.
+- `internal/flash` — Flash (benefits card) driver, next to Pluggy. It implements
+  the same `syncsvc.Provider` over the private API of Flash's web app, which has
+  no public documentation and may change without notice.
+  - Session: the owner signs in on Flash's site and pastes the session; Julius
+    never sees the password and never handles the login captcha. The refresh
+    token is stored encrypted (`flash.session`), exchanged for short-lived tokens
+    on each run, and replaced when Flash rotates it. A refused session fails the
+    run with `item_invalid_credentials`. Token responses are never written to
+    `raw_imports`.
+  - Accounts: one BRL checking account per benefit (`benefitIds`) of each
+    visible employment. Flash gives no benefit name, so they start as
+    "Benefício N" and the owner renames them in the connection's sheet. The
+    benefits found are kept encrypted in `flash.accounts`. By default those
+    with money left, or moved within 60 days of the newest movement, are
+    imported; the owner can select others.
+    An imported account cannot be deselected.
+  - Balances: the API has none for benefits, so they are computed from the whole
+    statement (before the start date too): credits minus settled and held
+    payments. A payment that used several benefits becomes one movement in each,
+    assuming that Flash drains them in the listed order. This rule was inferred,
+    not documented. Every external id is `<id>:<benefit>`. A balance is unknown
+    (null) when any movement of the employment was rejected, a division is
+    unsure, or it was ever negative, which means that history is missing.
+  - Divisions: made once, when a payment is first seen, and kept in the
+    `flash.divisions` setting. Recomputing them would rewrite settled movements
+    after a later cancellation. A division is unsure when it does not fit the
+    rule, a hold cancelled or reverted within the 30 days before it could have
+    changed it (unless an earlier sync already saw that hold cancelled), or the amount changed before settling. Declined payments never
+    matter. An unknown balance also makes unknown those of the benefits it
+    shared a payment with. While an item cannot be read, new payments with
+    several benefits wait for a later sync and are listed as failures
+    (`payment_not_divided`). A settled payment that changes benefit or, if
+    divided, amount is rejected.
+  - Limits of the divisions, which go undetected: a cancellation after more than
+    30 days; and, between two syncs, a payment with several benefits together
+    with a deposit that was still pending, a hold that vanished or a hold that
+    settled for less.
+  - Resyncs: an item that could not be read marks every benefit of the
+    employment as `Partial`, so nothing missing is taken as gone. A deposit is
+    imported once settled. The statement is read again (up to three times) when
+    its pages do not add up to one unchanged statement.
+  - Movements: every page of `person.getStatement`. Amounts are cents without a
+    sign, so the direction comes from the type. An unknown type or status is
+    rejected and shown as a failure. Cancelled movements are kept out of totals
+    by their status. Movements before the optional
+    start date are skipped, except those already imported, which keep getting
+    updates.
+  - Not reconciled with accounts imported from Flash CSV files: the start date
+    avoids repeated movements, but both balances count.
 - `internal/syncsvc` — `Service.Execute` orchestrates a sync run against a
-  `Provider` (the Pluggy adapter): processes accounts, investments, bills,
+  `Provider` (the Pluggy or Flash adapter): processes accounts, investments, bills,
   records raw imports and failures/rejections. Each entry uses a database
   transaction covering the upsert, hash, categories, automation hook, audit
   events and counters. If any step fails, the whole record is rolled back and
@@ -40,7 +89,8 @@ coverage remains incomplete. See the [frontend reference](../frontend.md).
   A new sync with the same payload retries the insert/update, since the failure
   did not commit the new hash. Completed records with an equal hash stay
   `unchanged`, without re-applying categories or automation.
-- `internal/worker` — background polling loop (`ClaimNextRun`, `ProcessClaim`,
+- `internal/worker` — claims only runs of providers whose credentials are
+  configured, and builds the driver from the connection's provider. Background polling loop (`ClaimNextRun`, `ProcessClaim`,
   `Run`). The item queried comes from the run's `source_id`, not from global
   configuration. Runs one run at a time per instance, so N connections sync
   serially.
@@ -161,9 +211,12 @@ only when nothing could start.
 
 ## Frontend
 
-- `/open-banking` — registered connections (add, rename, activate/deactivate,
-  sync a single one) and the run list/history, with a sync-all action.
-- `/open-banking/sync-runs/:id` — run detail, polling while it is in progress.
+- `/configuracoes/conexoes` — connections of every provider (add, edit,
+  activate/deactivate, sync a single one) and the run list/history, with a
+  sync-all action. Provider credentials are part of the connection's sheet:
+  the Pluggy ones, shared by all its connections, are asked for when none are
+  saved. `#flash`, where the Flash bookmark lands, opens the Flash connection.
+- `/configuracoes/conexoes/sync-runs/:id` — run detail, polling while it is in progress.
 
 ## Notes
 

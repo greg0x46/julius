@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/greg0x46/julius/internal/categories"
+	"github.com/greg0x46/julius/internal/datasources"
 	"github.com/greg0x46/julius/internal/exchange"
 	"github.com/greg0x46/julius/internal/ledger"
 	"github.com/greg0x46/julius/internal/money"
@@ -103,8 +104,8 @@ func toFilters(req transactionFiltersRequest) (transactions.Filters, *Problem) {
 		return f, invalid("invalid-origin", "Origem inválida", "Use manual ou synced.")
 	}
 	f.Origin = req.Origin
-	if req.SourceProvider != nil && *req.SourceProvider != "file" && *req.SourceProvider != "pluggy" {
-		return f, invalid("invalid-source-provider", "Origem inválida", "Use file ou pluggy.")
+	if req.SourceProvider != nil && *req.SourceProvider != "file" && !datasources.IsSyncable(*req.SourceProvider) {
+		return f, invalid("invalid-source-provider", "Origem inválida", "Use file, pluggy ou flash.")
 	}
 	f.SourceProvider = req.SourceProvider
 	if req.CardBalance != nil {

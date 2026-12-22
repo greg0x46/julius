@@ -116,8 +116,14 @@ func (o *oauthServer) registerOperations(server *sdk.Server, ops Operations) {
 			if ops.Context == nil || ops.Context.Err() != nil {
 				return operationOutput{}, errors.New("operations unavailable")
 			}
-			if name == "request_sync" && !worker.Ready(ctx, o.store.DB, ops.Secrets) {
-				return operationOutput{}, errors.New("synchronization unavailable; configure Pluggy in Julius")
+			if name == "request_sync" {
+				ready := worker.Ready(ctx, o.store.DB, ops.Secrets)
+				if in.SourceID != "" {
+					ready = worker.SourceReady(ctx, o.store.DB, ops.Secrets, in.SourceID)
+				}
+				if !ready {
+					return operationOutput{}, errors.New("synchronization unavailable; set up the connection's credentials in Julius")
+				}
 			}
 			if name == "request_quote_refresh" {
 				if ops.Market == nil {

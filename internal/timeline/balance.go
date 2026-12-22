@@ -15,6 +15,24 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// unknownBalanceAccounts are the cash accounts reportingCashBalance leaves out.
+func unknownBalanceAccounts(ctx context.Context, q Querier) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id FROM financial_accounts WHERE balance IS NULL AND origin != 'manual' AND (account_type IS NULL OR account_type != 'CREDIT')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	accounts := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(dbtypes.ID(&id)); err != nil {
+			return nil, err
+		}
+		accounts[id] = true
+	}
+	return accounts, rows.Err()
+}
+
 func reportingCashBalance(ctx context.Context, q Querier, accountIDs []string, reference time.Time) (decimal.Decimal, reporting.Summary, error) {
 	query := `SELECT id, name, currency_code FROM financial_accounts WHERE (balance IS NOT NULL OR origin = 'manual') AND (account_type IS NULL OR account_type != 'CREDIT')`
 	in, args := db.InClause(accountIDs)

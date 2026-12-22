@@ -21,8 +21,8 @@ fields, spaces after commas). The file name never determines the period.
 ## Data and rules
 
 - File accounts use `data_sources.provider = 'file'` and appear alongside the
-  other accounts. The schedule, the worker and the Open Banking screen process
-  only `pluggy` sources.
+  other accounts. The schedule, the worker and the connections screen process
+  only the synced providers (`pluggy` and `flash`).
 - The preview writes nothing. Confirmation re-uploads the file and checks
   SHA-256, format, version and row classification; any change requires a new
   preview.

@@ -52,14 +52,14 @@ in Git, screenshots, logs, or support messages. See
 
 ## 6. Configure and verify Julius
 
-1. Sign in to Julius and open **Configurações → Open Banking**.
-2. Expand **Credenciais da Pluggy**, enter **Client ID** and **Client secret**,
-   and click **Salvar credenciais**. Leave the optional Item ID blank for now.
-   Saved values are encrypted and are not displayed again; cleared fields after
-   saving are expected. Saving does not test access to Pluggy.
-3. Click **Adicionar conexão**, paste a bank's proxy `itemId` into
-   **Item ID (Pluggy)**, optionally set **Apelido (opcional)**, and click
-   **Adicionar**. Repeat for each bank, registering each ID once.
+1. Sign in to Julius and open **Configurações → Conexões**.
+2. Click **Adicionar conexão** and choose **Pluggy**. The first time, enter
+   **Client ID** and **Client secret**; every Pluggy connection shares them.
+   Saved values are encrypted and are not displayed again. Saving does not test
+   access to Pluggy.
+3. Paste a bank's proxy `itemId` into **Item ID**, optionally set
+   **Apelido (opcional)**, and click **Adicionar**. Repeat for each bank,
+   registering each ID once.
 4. Keep the connections active. In a connection's **⋯** menu, choose
    **Sincronizar agora** to test it individually. The page action syncs all
    active connections.
@@ -90,7 +90,8 @@ and the [Item lifecycle](https://docs.pluggy.ai/en/docs/connections/item).
   **Sandbox / Pluggy Bank** contains synthetic data, not your bank data.
 - **Sync fails:** inspect the run's failures; check that both credentials and
   the proxy Item belong to the same Application, and that the secret was not
-  rotated. Correct credentials under **Credenciais da Pluggy**, then retry.
+  rotated. Correct them by editing any Pluggy
+  connection, under **Trocar credenciais da Pluggy**, then retry.
 - **Data is old or empty:** check the bank connection in Meu Pluggy and the
   Application authorization. An expired authorization can return empty data
   before the Item status changes; check `consentExpiresAt` in `GET /items/{id}`

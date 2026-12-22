@@ -7,7 +7,7 @@ import { SyncFailureList } from "../components/SyncFailureList";
 import { SyncRunOverview } from "../components/SyncRunOverview";
 import { useSyncRun } from "../hooks/useSyncRun";
 
-const backTo = "/configuracoes/open-banking";
+const backTo = "/configuracoes/conexoes";
 
 function ValidRunDetail({ id }: { id: string }) {
   const { t } = useTranslation();

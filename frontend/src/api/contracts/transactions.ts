@@ -27,7 +27,7 @@ export type TransactionOrigin = (typeof transactionOrigins)[number];
 
 export interface TransactionFilters {
   origin?: "manual" | "synced" | null;
-  source_provider?: "file" | "pluggy" | null;
+  source_provider?: "file" | "pluggy" | "flash" | null;
   card_balance?: boolean | null;
   credit_card?: boolean | null;
   date_from: string | null;

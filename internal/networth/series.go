@@ -207,13 +207,16 @@ type cashTransactionDelta struct {
 // Manual entries on synced accounts are excluded: they never changed the
 // provider balance. Manual accounts reverse their posted movements and
 // adjustment deltas; opening balance remains the historical baseline.
+// An account of unknown balance is out of today's cash, so it stays out of
+// every past day too.
 func cashDeltasDescending(ctx context.Context, q Querier) ([]cashTransactionDelta, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT ft.amount, ft.amount_in_account_currency, ft.currency_code, fa.currency_code,
 		       ft.occurred_at, ft.provider_status, ft.movement_type
 		FROM financial_transactions ft
 		JOIN financial_accounts fa ON fa.id = ft.account_id
-		WHERE (fa.account_type IS NULL OR fa.account_type != 'CREDIT') AND ft.deleted_at IS NULL AND (ft.origin = 'synced' OR (fa.origin = 'manual' AND ft.provider_status = 'POSTED'))
+		WHERE (fa.account_type IS NULL OR fa.account_type != 'CREDIT') AND ft.deleted_at IS NULL
+		  AND (fa.origin = 'manual' OR fa.balance IS NOT NULL) AND (ft.origin = 'synced' OR (fa.origin = 'manual' AND ft.provider_status = 'POSTED'))
  UNION ALL SELECT aba.amount, aba.amount, fa.currency_code, fa.currency_code,
  aba.created_at, 'POSTED', CASE WHEN SUBSTR(CAST(aba.amount AS TEXT), 1, 1) = '-' THEN 'DEBIT' ELSE 'CREDIT' END
  FROM account_balance_adjustments aba JOIN financial_accounts fa ON fa.id = aba.account_id`)

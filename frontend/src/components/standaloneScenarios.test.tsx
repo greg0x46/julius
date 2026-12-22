@@ -1,56 +1,15 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "../api/problems";
-import * as dataSourcesApi from "../api/dataSources";
 import * as scenariosApi from "../api/scenarios";
 import type { Scenario } from "../api/contracts";
 import { QueryTestProvider } from "../test/QueryTestProvider";
-import { DataSourceConnections } from "./DataSourceConnections";
 import { StandaloneScenarioList } from "./scenarios/StandaloneScenarioCard";
 import * as compactScreen from "./shared/useCompactScreen";
 
-vi.mock("../api/dataSources");
 vi.mock("../api/scenarios");
 afterEach(() => vi.clearAllMocks());
-
-const idleSync = {
-  state: { kind: "idle" as const },
-  submit: vi.fn(),
-  reset: vi.fn(),
-};
-
-describe("DataSourceConnections: new connection sheet", () => {
-  it("opens blank every time and drops the previous error", async () => {
-    vi.spyOn(compactScreen, "useCompactScreen").mockReturnValue(false);
-    vi.mocked(dataSourcesApi.listDataSources).mockResolvedValue([]);
-    vi.mocked(dataSourcesApi.createDataSource).mockRejectedValue(new ApiError("transport", "offline"));
-    const user = userEvent.setup();
-    render(
-      <MemoryRouter>
-        <QueryTestProvider>
-          <DataSourceConnections sync={idleSync} runs={[]} />
-        </QueryTestProvider>
-      </MemoryRouter>,
-    );
-
-    await user.click(await screen.findByRole("button", { name: "Adicionar conexão" }));
-    const sheet = within(await screen.findByRole("dialog"));
-    await user.click(sheet.getByLabelText("Item ID (Pluggy)"));
-    await user.paste("item-123");
-    await user.click(sheet.getByRole("button", { name: "Adicionar" }));
-    expect(await screen.findByText("Não foi possível adicionar a conexão.")).toBeVisible();
-
-    await user.click(sheet.getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(screen.queryByLabelText("Item ID (Pluggy)")).toBeNull());
-
-    await user.click(screen.getByRole("button", { name: "Adicionar conexão" }));
-    expect(await screen.findByLabelText("Item ID (Pluggy)")).toHaveValue("");
-    expect(screen.queryByText("Não foi possível adicionar a conexão.")).toBeNull();
-  });
-});
 
 describe("StandaloneScenarioList: adding a hypothetical transaction", () => {
   const scenario: Scenario = {

@@ -21,7 +21,7 @@ import { formatBRL } from "../../presentation/money";
 import { useCompactScreen } from "../shared/useCompactScreen";
 
 type Movement = "all" | "inflow" | "outflow";
-type ImportSource = "all" | "file" | "pluggy" | "manual";
+type ImportSource = "all" | "file" | "pluggy" | "flash" | "manual";
 
 /** The chip: one name, or how many were picked ("3 contas"). */
 const chipSummary =
@@ -150,8 +150,9 @@ export function TransactionFilters({
           { value: "all", label: t("allFeminine") },
           { value: "file", label: t("file") },
           { value: "pluggy", label: t("bank") },
+          { value: "flash", label: "Flash" },
         ],
-        formatActive: (value) => value === "file" ? t("originFile") : t("originBank"),
+        formatActive: (value) => value === "file" ? t("originFile") : value === "flash" ? t("originFlash") : t("originBank"),
       },
       {
         key: "account_ids",
@@ -301,16 +302,17 @@ export function TransactionFilters({
             <SegmentedControl<ImportSource>
               id="filter-source_provider"
               label={t("origin")}
-              value={draft.origin === "manual" ? "manual" : draft.source_provider === "file" || draft.source_provider === "pluggy" ? draft.source_provider : "all"}
+              value={draft.origin === "manual" ? "manual" : draft.source_provider ?? "all"}
               options={[
                 { value: "all", label: t("allFeminine") },
                 { value: "file", label: t("file") },
                 { value: "pluggy", label: t("bank") },
+                { value: "flash", label: "Flash" },
                 { value: "manual", label: "Manual" },
               ]}
               onChange={(value) => {
                 set("origin", value === "manual" ? "manual" : null);
-                set("source_provider", value === "file" || value === "pluggy" ? value : null);
+                set("source_provider", value === "all" || value === "manual" ? null : value);
               }}
             />
             <FilterField id="filter-account_ids" label={t("account")}>
