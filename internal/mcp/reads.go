@@ -139,7 +139,16 @@ func runRead(ctx context.Context, handler http.HandlerFunc, method string, body 
 	}
 	result := readResult{Status: response.status, Data: json.RawMessage(response.body.Bytes())}
 	if result.Status >= 400 {
-		return &sdk.CallToolResult{IsError: true}, result, nil
+		// The SDK drops the typed output of error results, so attach the problem here.
+		payload, err := json.Marshal(result)
+		if err != nil {
+			return nil, readResult{}, err
+		}
+		return &sdk.CallToolResult{
+			IsError:           true,
+			StructuredContent: json.RawMessage(payload),
+			Content:           []sdk.Content{&sdk.TextContent{Text: string(payload)}},
+		}, result, nil
 	}
 	if page != nil {
 		data := result.Data.(json.RawMessage)
