@@ -41,7 +41,7 @@ func TestGoalLifecycleOverHTTP(t *testing.T) {
 	projection, _ := created["projection"].(map[string]any)
 	assertInvestmentKeys(t, "projection", projection, []string{
 		"status", "months_remaining", "monthly_return", "return_from", "return_partial",
-		"projected_value", "projected_progress", "required_monthly_contribution",
+		"projected_value", "projected_progress", "required_monthly_contribution", "average_monthly_contribution", "average_contribution_partial",
 	})
 	if projection["status"] != "behind" || projection["monthly_return"] != nil || projection["return_from"] != nil {
 		t.Errorf("projection = %+v", projection)

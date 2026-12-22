@@ -104,7 +104,9 @@ Inventory: [payables](contexts/payables.md),
   can exceed one; goals never add to totals. Future-date projections reuse
   trailing portfolio return and solve end-of-month contributions. Under 30
   days of capital/no measurable history/total loss leaves return unknown and
-  assumes zero appreciation explicitly; projections are estimates.
+  assumes zero appreciation explicitly; projections are estimates. Pace compares
+  the trailing average net contribution with the required one, so a goal is not
+  behind merely because returns alone would miss it.
 
 Inventory: [investments](contexts/investments.md),
 [wealth](contexts/wealth.md),

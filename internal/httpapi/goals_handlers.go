@@ -33,7 +33,8 @@ type goalDTO struct {
 
 // goalProjectionDTO is the goal at its target date: ratios and money are
 // decimal strings. monthly_return is null when the history is too short to
-// state one, and the projection then assumes no appreciation.
+// state one, and the projection then assumes no appreciation; the same goes for
+// average_monthly_contribution and contributions.
 type goalProjectionDTO struct {
 	Status                      string  `json:"status"`
 	MonthsRemaining             int     `json:"months_remaining"`
@@ -43,6 +44,8 @@ type goalProjectionDTO struct {
 	ProjectedValue              string  `json:"projected_value"`
 	ProjectedProgress           string  `json:"projected_progress"`
 	RequiredMonthlyContribution string  `json:"required_monthly_contribution"`
+	AverageMonthlyContribution  *string `json:"average_monthly_contribution"`
+	AverageContributionPartial  bool    `json:"average_contribution_partial"`
 }
 
 func goalProjectionToDTO(p *goals.Projection) *goalProjectionDTO {
@@ -58,6 +61,8 @@ func goalProjectionToDTO(p *goals.Projection) *goalProjectionDTO {
 		ProjectedValue:              money.CanonicalDecimal(p.ProjectedValue),
 		ProjectedProgress:           money.CanonicalDecimal(p.ProjectedProgress),
 		RequiredMonthlyContribution: money.CanonicalDecimal(p.RequiredMonthlyContribution),
+		AverageMonthlyContribution:  optionalMoney(p.AverageMonthlyContribution),
+		AverageContributionPartial:  p.AverageContributionPartial,
 	}
 }
 

@@ -28,6 +28,8 @@ const projection = {
   projected_value: "110000",
   projected_progress: "1.1",
   required_monthly_contribution: "0",
+  average_monthly_contribution: "250.5",
+  average_contribution_partial: false,
 };
 
 const write = {
@@ -67,10 +69,12 @@ describe("parseGoal", () => {
         projected_value: "52000.123456789",
         projected_progress: "0.52000123",
         required_monthly_contribution: "3100.5",
+        average_monthly_contribution: "250.5",
+        average_contribution_partial: false,
       },
     };
     expect(parseGoal(projected)).toEqual(projected);
-    const unmeasured = { ...projected.projection!, monthly_return: null, return_from: null };
+    const unmeasured = { ...projected.projection!, monthly_return: null, return_from: null, average_monthly_contribution: null };
     expect(parseGoal({ ...projected, projection: unmeasured }).projection).toEqual(unmeasured);
   });
 

@@ -207,7 +207,7 @@ func financialContractPayloads() map[string]any {
 			ID: id, Name: "Synthetic goal", Metric: goals.MetricInvestedValue, TargetAmount: amount, TargetDate: &day, Notes: text("Synthetic note"),
 			CurrentValue: small, Progress: decimal.RequireFromString("0.25"), CreatedAt: instant, UpdatedAt: instant,
 			Projection: &goals.Projection{
-				Status: goals.StatusBehind, MonthsRemaining: 12, MonthlyReturn: &small, ReturnFrom: &day,
+				Status: goals.StatusBehind, MonthsRemaining: 12, MonthlyReturn: &small, AverageMonthlyContribution: &small, ReturnFrom: &day,
 				ProjectedValue: amount, ProjectedProgress: decimal.RequireFromString("0.75"), RequiredMonthlyContribution: small,
 			},
 		}), goalToDTO(goals.Goal{

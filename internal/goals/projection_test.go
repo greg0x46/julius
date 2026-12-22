@@ -2,11 +2,13 @@ package goals
 
 import (
 	"context"
+	"sort"
 	"testing"
 	"time"
 
 	"github.com/shopspring/decimal"
 
+	"github.com/greg0x46/julius/internal/dates"
 	"github.com/greg0x46/julius/internal/db/dbtest"
 	"github.com/greg0x46/julius/internal/investments"
 )
@@ -66,34 +68,143 @@ func TestProjectSolvesTheContributionThatReachesTheTarget(t *testing.T) {
 	one := d("0.01")
 
 	// Without appreciation the gap is split evenly.
-	flat := project(d("1000"), d("2200"), nil, 12)
+	flat := project(d("1000"), d("2200"), nil, nil, 12)
 	if flat.Status != StatusBehind || flat.ProjectedValue.String() != "1000" || flat.RequiredMonthlyContribution.String() != "100" {
 		t.Fatalf("flat = %+v", flat)
 	}
 
 	// 1000 a month at 1% for 12 months is 12682.50…; starting from zero, that
 	// is the contribution that reaches it.
-	grown := project(decimal.Zero, d("12682.503013196"), &one, 12)
+	grown := project(decimal.Zero, d("12682.503013196"), &one, nil, 12)
 	near(t, "contribution", grown.RequiredMonthlyContribution.String(), "1000", "0.001")
 
 	// Appreciation alone is enough: nothing to contribute.
-	easy := project(d("1000"), d("1100"), &one, 12)
+	easy := project(d("1000"), d("1100"), &one, nil, 12)
 	if easy.Status != StatusOnTrack || !easy.RequiredMonthlyContribution.IsZero() {
 		t.Fatalf("easy = %+v", easy)
 	}
 	near(t, "projected", easy.ProjectedValue.String(), "1126.825", "0.001")
 	near(t, "projected progress", easy.ProjectedProgress.String(), "1.0243", "0.0001")
 
-	done := project(d("1500"), d("1000"), nil, 6)
+	done := project(d("1500"), d("1000"), nil, nil, 6)
 	if done.Status != StatusReached || !done.RequiredMonthlyContribution.IsZero() {
 		t.Fatalf("done = %+v", done)
+	}
+}
+
+func TestProjectStatusComparesTheAverageContributionWithTheRequired(t *testing.T) {
+	// 100 a month is required without appreciation.
+	for average, want := range map[string]Status{
+		"99.99": StatusBehind, "100": StatusOnTrack, "150": StatusOnTrack, "0": StatusBehind, "-50": StatusBehind,
+	} {
+		avg := d(average)
+		p := project(d("1000"), d("2200"), nil, &avg, 12)
+		if p.Status != want || p.RequiredMonthlyContribution.String() != "100" || !p.AverageMonthlyContribution.Equal(avg) {
+			t.Errorf("average %s: %+v, want %s", average, p, want)
+		}
+	}
+	// Nothing is required when appreciation is enough, whatever the average.
+	one, withdrawing := d("0.01"), d("-50")
+	if p := project(d("1000"), d("1100"), &one, &withdrawing, 12); p.Status != StatusOnTrack {
+		t.Errorf("status = %s, want on_track", p.Status)
+	}
+}
+
+// averageContribution buys (or, when negative, sells) one position on each day
+// and returns the projection of a goal a year from today.
+func averageContribution(t *testing.T, today time.Time, flows map[time.Time]string, target string) *Projection {
+	t.Helper()
+	conn := dbtest.OpenSQLite(t)
+	ctx := context.Background()
+	now = func() time.Time { return today }
+	t.Cleanup(func() { now = time.Now })
+
+	account, err := investments.CreateAccount(ctx, conn, investments.AccountInput{Name: "Corretora"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	position, err := investments.CreatePosition(ctx, conn, investments.PositionInput{AccountID: account.ID, Name: "CDB", AssetType: "Renda fixa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(in investments.OperationInput) {
+		t.Helper()
+		in.AccountID = account.ID
+		if _, err := investments.CreateOperation(ctx, conn, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	days := make([]time.Time, 0, len(flows))
+	for day := range flows {
+		days = append(days, day)
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i].Before(days[j]) })
+	for _, day := range days {
+		amount := d(flows[day])
+		units := amount.Abs()
+		if amount.IsPositive() {
+			record(investments.OperationInput{Kind: investments.OperationDeposit, OccurredOn: day, Amount: units})
+			record(investments.OperationInput{PositionID: &position.ID, Kind: investments.OperationBuy, OccurredOn: day, Amount: units, Quantity: &units})
+		} else {
+			record(investments.OperationInput{PositionID: &position.ID, Kind: investments.OperationSell, OccurredOn: day, Amount: units, Quantity: &units})
+			record(investments.OperationInput{Kind: investments.OperationWithdrawal, OccurredOn: day, Amount: units})
+		}
+	}
+	date := dates.AddMonths(today, 12)
+	goal, err := Create(ctx, conn, Input{Name: "Reserva", Metric: MetricInvestedValue, TargetAmount: d(target), TargetDate: &date}, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if goal.Projection == nil || goal.Projection.AverageMonthlyContribution == nil || goal.Projection.AverageContributionPartial {
+		t.Fatalf("projection = %+v", goal.Projection)
+	}
+	return goal.Projection
+}
+
+func TestAverageContributionIsNetOfWithdrawals(t *testing.T) {
+	p := averageContribution(t, utc(2026, 10, 18), map[time.Time]string{
+		utc(2026, 5, 20): "1000", utc(2026, 8, 1): "-400",
+	}, "5000")
+	// 600 net over the five months back to May 18.
+	near(t, "average", p.AverageMonthlyContribution.String(), "120", "0")
+}
+
+func TestAverageContributionIsNeverNegative(t *testing.T) {
+	p := averageContribution(t, utc(2026, 10, 18), map[time.Time]string{
+		utc(2025, 1, 10): "1000", utc(2026, 8, 1): "-400",
+	}, "5000")
+	if !p.AverageMonthlyContribution.IsZero() || p.Status != StatusBehind {
+		t.Fatalf("projection = %+v, want a zero average, behind", p)
+	}
+}
+
+func TestAverageContributionOfASteadyDepositIsTheDeposit(t *testing.T) {
+	monthly := func(first time.Time, n int) map[time.Time]string {
+		flows := map[time.Time]string{}
+		for i := 0; i < n; i++ {
+			flows[dates.AddMonths(first, i)] = "1000"
+		}
+		return flows
+	}
+	for name, tc := range map[string]struct {
+		today time.Time
+		flows map[time.Time]string
+	}{
+		"over a year":              {utc(2026, 12, 22), monthly(utc(2025, 6, 5), 19)},
+		"over a year, due today":   {utc(2026, 12, 22), monthly(utc(2025, 6, 22), 19)},
+		"two deposits, short span": {utc(2026, 12, 22), map[time.Time]string{utc(2026, 11, 21): "1000", utc(2026, 12, 22): "1000"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := averageContribution(t, tc.today, tc.flows, "100000")
+			near(t, "average", p.AverageMonthlyContribution.String(), "1000", "0")
+		})
 	}
 }
 
 func TestProjectWithDepreciationRecoversTheTarget(t *testing.T) {
 	loss := d("-0.01")
 	target := d("1000")
-	p := project(d("900"), target, &loss, 12)
+	p := project(d("900"), target, &loss, nil, 12)
 	if p.Status != StatusBehind || !p.RequiredMonthlyContribution.IsPositive() {
 		t.Fatalf("p = %+v", p)
 	}
@@ -141,6 +252,10 @@ func TestProjectionFollowsTheMeasuredReturn(t *testing.T) {
 	}
 	// 20% since 2026-01-01 (290 days) is ≈ 1.9% a month.
 	near(t, "monthly return", p.MonthlyReturn.String(), "0.0193", "0.0005")
+	// The initial balance was already held: it is not a contribution.
+	if p.AverageMonthlyContribution == nil || !p.AverageMonthlyContribution.IsZero() {
+		t.Fatalf("average contribution = %v, want 0", p.AverageMonthlyContribution)
+	}
 	if !p.ReturnFrom.Equal(utc(2026, 1, 1)) || p.ReturnPartial {
 		t.Fatalf("basis = %v partial=%v", p.ReturnFrom, p.ReturnPartial)
 	}
@@ -176,7 +291,7 @@ func TestProjectionAssumesNoAppreciationWithoutHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := goal.Projection
-	if p == nil || p.MonthlyReturn != nil || p.ReturnFrom != nil || p.RequiredMonthlyContribution.String() != "100" {
+	if p == nil || p.MonthlyReturn != nil || p.ReturnFrom != nil || p.AverageMonthlyContribution != nil || p.RequiredMonthlyContribution.String() != "100" {
 		t.Fatalf("projection = %+v", p)
 	}
 }

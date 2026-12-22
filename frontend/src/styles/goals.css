@@ -266,3 +266,9 @@
 .goal-figures .money-size-hero {
   font-size: clamp(1.25rem, 6.5vw, var(--fs-hero));
 }
+
+.goal-projection-partial {
+  display: block;
+  color: var(--color-warning-text);
+  font-size: var(--fs-caption);
+}

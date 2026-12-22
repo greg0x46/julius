@@ -90,7 +90,7 @@ func RegisterMCPPlanningTools(server *sdk.Server, conn *sql.DB) {
 	addPlanningTool(server, "get_investment_portfolio", "Investment positions and returns as of to. Modified Dietz rates; costs counted once; unavailable positions excluded with reasons. Native figures and dated FX retained. No scenarios. Narrow account_id if output exceeds 256 KiB.", func(ctx context.Context, in mcpPortfolioInput) (investmentPeriodDTO, error) {
 		return mcpPortfolio(ctx, conn, in)
 	})
-	addPlanningTool(server, "list_goals", "Goals with current progress and required end-of-month contributions, in BRL. Derived on read; no scenarios. Projection assumes no new contributions, a trailing measured monthly return (zero when null); return_partial discloses incomplete history.", func(ctx context.Context, in mcpPage) (mcpItems[goalDTO], error) {
+	addPlanningTool(server, "list_goals", "Goals with current progress and required end-of-month contributions, in BRL. Derived on read; no scenarios. Projected value assumes no new contributions and a trailing measured monthly return (zero when null); status is on_track when average_monthly_contribution (trailing, net of withdrawals; none when null) covers the required one; return_partial and average_contribution_partial disclose incomplete history.", func(ctx context.Context, in mcpPage) (mcpItems[goalDTO], error) {
 		loc, err := settings.Location(ctx, conn)
 		if err != nil {
 			return mcpItems[goalDTO]{}, err

@@ -7,15 +7,17 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/greg0x46/julius/internal/dates"
+	"github.com/greg0x46/julius/internal/exchange"
 	"github.com/greg0x46/julius/internal/investments"
+	"github.com/greg0x46/julius/internal/valuation"
 )
 
 const (
-	// returnWindowMonths is the trailing window the average monthly return is
-	// measured over.
+	// returnWindowMonths is the trailing window the average monthly return and
+	// the average monthly contribution are measured over.
 	returnWindowMonths = 12
 	// minReturnDays is the shortest measured history that is extrapolated to a
-	// monthly rate; less is noise.
+	// monthly rate or contribution; less is noise.
 	minReturnDays = 30
 	// maxProjectionMonths bounds the horizon of a projection.
 	maxProjectionMonths = 1200
@@ -31,9 +33,10 @@ type Status string
 const (
 	// StatusReached: the metric is already at or above the target.
 	StatusReached Status = "reached"
-	// StatusOnTrack: appreciation alone carries the metric to the target.
+	// StatusOnTrack: appreciation, plus the average contribution when it is
+	// needed, carries the metric to the target.
 	StatusOnTrack Status = "on_track"
-	// StatusBehind: a monthly contribution is needed on top of appreciation.
+	// StatusBehind: reaching the target takes more than the average contribution.
 	StatusBehind Status = "behind"
 )
 
@@ -41,6 +44,7 @@ const (
 // stored. Appreciation is the portfolio's average monthly return over a
 // trailing window; ProjectedValue assumes no new contributions, and
 // RequiredMonthlyContribution is the end-of-month deposit that closes the gap.
+// The status compares it with AverageMonthlyContribution.
 type Projection struct {
 	Status          Status
 	MonthsRemaining int
@@ -57,26 +61,48 @@ type Projection struct {
 	ProjectedValue              decimal.Decimal
 	ProjectedProgress           decimal.Decimal
 	RequiredMonthlyContribution decimal.Decimal
+	// AverageMonthlyContribution is contributions minus withdrawals per month
+	// over the trailing window, zero for a net withdrawal. Nil when the
+	// history is too short; the status then assumes no contributions.
+	AverageMonthlyContribution *decimal.Decimal
+	// AverageContributionPartial says some movements are unknown, so the
+	// average may be off.
+	AverageContributionPartial bool
 }
 
-// ReturnEstimate is the average monthly return of the investments.
+// ReturnEstimate is the average monthly return of the investments and the
+// average net amount put into them each month.
 type ReturnEstimate struct {
-	Monthly *decimal.Decimal
-	From    *time.Time
-	Partial bool
+	Monthly      *decimal.Decimal
+	From         *time.Time
+	Partial      bool
+	Contribution *decimal.Decimal
+	// ContributionPartial says some movements are unknown.
+	ContributionPartial bool
 }
 
 // estimateReturn measures the investments over the trailing window ending
-// today with the period view, the authority on what a position earned.
+// today with the period view, the authority on what a position earned and on
+// what was contributed to it.
 func estimateReturn(ctx context.Context, q Querier, today time.Time) (ReturnEstimate, error) {
 	from := dates.AddMonths(today, -returnWindowMonths)
-	portfolio, err := investments.BuildPortfolio(ctx, q, investments.PortfolioQuery{From: &from, To: today})
+	valued := valuation.New(exchange.New(q, nil), today)
+	portfolio, err := investments.BuildPortfolioValued(ctx, q, investments.PortfolioQuery{From: &from, To: today}, valued)
 	if err != nil {
 		return ReturnEstimate{}, err
 	}
 	est := ReturnEstimate{Partial: portfolio.Totals.Partial()}
-	if portfolio.Totals.YieldRate == nil {
-		return est, nil
+	// (from, today] is exactly the window's months: a deposit on the same day
+	// of every month falls in it once per month.
+	flows, err := portfolio.NetContributions(ctx, valued, from)
+	if err != nil {
+		return ReturnEstimate{}, err
+	}
+	if flows.Since != nil && daysBetween(*flows.Since, today) >= minReturnDays {
+		months := contributionMonths(*flows.Since, today)
+		// Withdrawing more than contributing is no contribution, not a negative one.
+		contribution := decimal.Max(flows.Net, decimal.Zero).DivRound(decimal.NewFromInt(int64(months)), 10)
+		est.Contribution, est.ContributionPartial = &contribution, flows.Partial
 	}
 	// The Dietz rate averages capital over the whole requested window; when no
 	// position held capital from its start, rescale it to the history actually
@@ -94,11 +120,25 @@ func estimateReturn(ctx context.Context, q Querier, today time.Time) (ReturnEsti
 	if days < minReturnDays || windowDays <= 0 {
 		return est, nil
 	}
+	if portfolio.Totals.YieldRate == nil {
+		return est, nil
+	}
 	period := portfolio.Totals.YieldRate.Mul(decimal.NewFromInt(int64(days))).DivRound(decimal.NewFromInt(int64(windowDays)), rateScale)
 	if monthly, ok := monthlyRate(period, days); ok {
 		est.Monthly, est.From = &monthly, &start
 	}
 	return est, nil
+}
+
+// contributionMonths is how many months counted back from today it takes to
+// include the day capital was first held, up to the whole window. The month of
+// the first contribution counts, since the contribution does.
+func contributionMonths(since, today time.Time) int {
+	n := 1
+	for n < returnWindowMonths && !dates.AddMonths(today, -n).Before(since) {
+		n++
+	}
+	return n
 }
 
 func daysBetween(from, to time.Time) int { return int(to.Sub(from) / (24 * time.Hour)) }
@@ -134,8 +174,9 @@ func monthsUntil(today, target time.Time) int {
 
 // project compounds current at the monthly rate (nil is no appreciation) for
 // `months` months and solves the end-of-month contribution that reaches the
-// target. months must be positive.
-func project(current, target decimal.Decimal, monthly *decimal.Decimal, months int) Projection {
+// target, on track when the average contribution covers it (nil is none).
+// months must be positive.
+func project(current, target decimal.Decimal, monthly, average *decimal.Decimal, months int) Projection {
 	rate := decimal.Zero
 	if monthly != nil {
 		rate = *monthly
@@ -147,10 +188,11 @@ func project(current, target decimal.Decimal, monthly *decimal.Decimal, months i
 	}
 	projected := current.Mul(growth)
 	p := Projection{
-		MonthsRemaining:   months,
-		MonthlyReturn:     monthly,
-		ProjectedValue:    projected,
-		ProjectedProgress: projected.Div(target),
+		MonthsRemaining:            months,
+		MonthlyReturn:              monthly,
+		ProjectedValue:             projected,
+		ProjectedProgress:          projected.Div(target),
+		AverageMonthlyContribution: average,
 	}
 	switch {
 	case current.GreaterThanOrEqual(target):
@@ -160,13 +202,16 @@ func project(current, target decimal.Decimal, monthly *decimal.Decimal, months i
 		p.Status = StatusOnTrack
 		return p
 	}
-	p.Status = StatusBehind
 	gap := target.Sub(projected)
 	annuity := growth.Sub(decimal.NewFromInt(1))
 	if rate.IsZero() || annuity.IsZero() {
 		p.RequiredMonthlyContribution = gap.DivRound(decimal.NewFromInt(int64(months)), 10)
 	} else {
 		p.RequiredMonthlyContribution = gap.Mul(rate).DivRound(annuity, 10)
+	}
+	p.Status = StatusBehind
+	if average != nil && average.GreaterThanOrEqual(p.RequiredMonthlyContribution) {
+		p.Status = StatusOnTrack
 	}
 	return p
 }
@@ -181,8 +226,9 @@ func projectGoal(g Goal, est ReturnEstimate, today time.Time) *Projection {
 	if months == 0 || months > maxProjectionMonths {
 		return nil
 	}
-	p := project(g.CurrentValue, g.TargetAmount, est.Monthly, months)
+	p := project(g.CurrentValue, g.TargetAmount, est.Monthly, est.Contribution, months)
 	p.ReturnFrom, p.ReturnPartial = est.From, est.Partial
+	p.AverageContributionPartial = est.ContributionPartial
 	return &p
 }
 

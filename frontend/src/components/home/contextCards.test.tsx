@@ -119,6 +119,8 @@ function goal(overrides: Partial<Goal>): Goal {
       projected_value: "100000.00",
       projected_progress: "1.00",
       required_monthly_contribution: "0",
+      average_monthly_contribution: "250.5",
+      average_contribution_partial: false,
     },
     currency_code: "BRL",
     created_at: "2026-01-01T00:00:00Z",

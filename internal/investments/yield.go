@@ -189,6 +189,8 @@ type flowEvent struct {
 	quantity decimal.Decimal
 	cash     decimal.Decimal
 	inflow   bool
+	// opening is a balance registered as already held.
+	opening bool
 }
 
 func sumFlows(events []flowEvent, from, to time.Time) decimal.Decimal {
@@ -579,7 +581,7 @@ func newManualSeries(operations []Operation, cashless bool, positionID string, q
 // holding. Buying costs the amount plus its fees and taxes; selling returns
 // the amount net of them.
 func manualFlow(op Operation) (flowEvent, bool) {
-	event := flowEvent{day: Day(op.OccurredOn)}
+	event := flowEvent{day: Day(op.OccurredOn), opening: op.Kind == OperationInitialBalance}
 	if op.Quantity != nil {
 		event.quantity = *op.Quantity
 	}

@@ -84,6 +84,8 @@ describe("GoalsPage", () => {
           projected_value: "52000.00",
           projected_progress: "0.52",
           required_monthly_contribution: "3100.50",
+          average_monthly_contribution: "800.25",
+          average_contribution_partial: true,
         },
       }),
     ]);
@@ -95,6 +97,36 @@ describe("GoalsPage", () => {
     expect(within(projection).getByText("+0,80% ao mês")).toBeVisible();
     expect(within(projection).getByText(/52,00% da meta/)).toBeVisible();
     expect(within(projection).getByText("R$ 3.100,50")).toBeVisible();
+    expect(within(projection).getByText("R$ 800,25")).toBeVisible();
+    expect(within(projection).getByText("Aproximado: faltam movimentações de algum investimento")).toBeVisible();
+    expect(screen.getByText("Atrás do ritmo")).toBeVisible();
+  });
+
+  it("is on pace when the average contribution covers the required one, and still states it", async () => {
+    vi.mocked(goalsApi.listGoals).mockResolvedValue([
+      goal({
+        target_date: "2027-12-31",
+        projection: {
+          status: "on_track",
+          months_remaining: 14,
+          monthly_return: "0.008",
+          return_from: "2026-01-01",
+          return_partial: false,
+          projected_value: "52000.00",
+          projected_progress: "0.52",
+          required_monthly_contribution: "3100.50",
+          average_monthly_contribution: "3200.75",
+          average_contribution_partial: false,
+        },
+      }),
+    ]);
+    renderPage();
+    const projection = await screen.findByLabelText("Projeção de Cem mil investidos");
+    expect(within(projection).getByText("R$ 3.100,50")).toBeVisible();
+    expect(within(projection).getByText("R$ 3.200,75")).toBeVisible();
+    expect(within(projection).queryByText(/^Aproximado/)).toBeNull();
+    expect(within(projection).queryByText("Nenhum — a valorização basta")).toBeNull();
+    expect(screen.queryByText("Atrás do ritmo")).toBeNull();
   });
 
   it("needs no contribution when appreciation alone reaches the target, and shows a loss as negative", async () => {
@@ -110,6 +142,8 @@ describe("GoalsPage", () => {
           projected_value: "100500.00",
           projected_progress: "1.005",
           required_monthly_contribution: "0",
+          average_monthly_contribution: "0",
+          average_contribution_partial: false,
         },
       }),
     ]);
@@ -134,12 +168,14 @@ describe("GoalsPage", () => {
           projected_value: "45210.50",
           projected_progress: "0.4521050",
           required_monthly_contribution: "4565.79",
+          average_monthly_contribution: null,
+          average_contribution_partial: false,
         },
       }),
     ]);
     renderPage();
     const projection = await screen.findByLabelText("Projeção de Cem mil investidos");
-    expect(within(projection).getByText("Sem histórico suficiente")).toBeVisible();
+    expect(within(projection).getAllByText("Sem histórico suficiente")).toHaveLength(2);
     expect(within(projection).getByRole("button", { name: /Sobre a projeção de Cem mil investidos.*considera valorização zero/ })).toBeInTheDocument();
   });
 

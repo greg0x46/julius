@@ -3,6 +3,7 @@ import { InfoCircleOutlined } from "../ui/icons";
 
 import type { Goal } from "../../api/contracts";
 import { formatDateOnly } from "../../presentation/dates";
+import { isZeroDecimal } from "../../presentation/decimal";
 import { formatRatioPercent } from "../../presentation/investmentPeriod";
 import { InvestmentHint } from "../investments/InvestmentHint";
 import { Money } from "../shared/Money";
@@ -12,7 +13,7 @@ export function GoalProjection({ goal }: { goal: Goal }) {
   const { t, language } = useTranslation();
   const projection = goal.projection;
   if (projection === null || goal.target_date === null) return null;
-  const { monthly_return: monthlyReturn } = projection;
+  const { monthly_return: monthlyReturn, average_monthly_contribution: averageContribution } = projection;
 
   const explanation =
     monthlyReturn === null
@@ -24,16 +25,31 @@ export function GoalProjection({ goal }: { goal: Goal }) {
       <div className="goal-projection-highlight">
         <span>{t("requiredMonthlyContribution")}</span>
         <strong>
-          {projection.status === "behind" ? (
-            <Money currencyCode={goal.currency_code} value={projection.required_monthly_contribution} tone="neutral" />
-          ) : projection.status === "reached" ? (
+          {projection.status === "reached" ? (
             t("goalAlreadyReached")
-          ) : (
+          ) : isZeroDecimal(projection.required_monthly_contribution) ? (
             t("returnEnough")
+          ) : (
+            <Money currencyCode={goal.currency_code} value={projection.required_monthly_contribution} tone="neutral" />
           )}
         </strong>
       </div>
       <dl className="goal-projection-list">
+        <div>
+          <dt>{t("averageContribution")}</dt>
+          <dd>
+            {averageContribution === null ? (
+              t("insufficientHistory")
+            ) : (
+              <>
+                <Money currencyCode={goal.currency_code} value={averageContribution} tone="neutral" /> {t("perMonthSuffix")}
+                {projection.average_contribution_partial && (
+                  <span className="goal-projection-partial">{t("averageContributionPartial")}</span>
+                )}
+              </>
+            )}
+          </dd>
+        </div>
         <div>
           <dt>
             {t("averageReturn")}

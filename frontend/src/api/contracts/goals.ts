@@ -17,8 +17,9 @@ export const goalProjectionStatuses = ["reached", "on_track", "behind"] as const
 export type GoalProjectionStatus = (typeof goalProjectionStatuses)[number];
 
 /**
- * The goal at its target date, assuming no new contributions. Computed by the
- * backend from the investments' average monthly return; null when the goal has
+ * The goal at its target date. Computed by the backend from the investments'
+ * average monthly return and contribution; projected_value assumes no new
+ * contributions. Null when the goal has
  * no future date.
  */
 export interface GoalProjection {
@@ -34,6 +35,10 @@ export interface GoalProjection {
   projected_progress: string;
   /** End-of-month deposit that reaches the target on the date; "0" when none is needed. */
   required_monthly_contribution: string;
+  /** Contributions minus withdrawals per month over up to 12 months (zero for a net withdrawal); null when there is too little history. The status compares it with the required one. */
+  average_monthly_contribution: string | null;
+  /** Some position's movements are unknown, so the average may be off. */
+  average_contribution_partial: boolean;
 }
 
 export interface Goal {
@@ -84,6 +89,8 @@ const projectionKeys = [
   "projected_value",
   "projected_progress",
   "required_monthly_contribution",
+  "average_monthly_contribution",
+  "average_contribution_partial",
 ] as const;
 
 function parseProjection(value: unknown): GoalProjection | null {
@@ -94,7 +101,8 @@ function parseProjection(value: unknown): GoalProjection | null {
     !Number.isInteger(item.months_remaining) ||
     (item.months_remaining as number) < 1 ||
     !(item.return_from === null || (typeof item.return_from === "string" && dateOnlyPattern.test(item.return_from))) ||
-    typeof item.return_partial !== "boolean"
+    typeof item.return_partial !== "boolean" ||
+    typeof item.average_contribution_partial !== "boolean"
   ) {
     throw new TypeError("Projeção inválida.");
   }
@@ -107,6 +115,8 @@ function parseProjection(value: unknown): GoalProjection | null {
     projected_value: decimal(item.projected_value),
     projected_progress: decimal(item.projected_progress),
     required_monthly_contribution: decimal(item.required_monthly_contribution),
+    average_monthly_contribution: nullableDecimal(item.average_monthly_contribution),
+    average_contribution_partial: item.average_contribution_partial,
   };
 }
 

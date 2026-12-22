@@ -23,7 +23,16 @@ portfolio's historical monthly return, measured over up to the trailing year
 with contribution/withdrawal timing accounted for. Negative returns are possible.
 With fewer than 30 days of usable capital history, no measurable holdings or a
 total loss, Julius assumes zero appreciation and discloses that assumption.
-Partial return history is flagged. No contribution estimate appears for an
+Partial return history is flagged.
+
+A goal is on pace when your average monthly contribution covers the required one,
+or when returns alone are enough. The average is contributions minus withdrawals
+over up to the last 12 months, so one unusually large month raises it only in part.
+A balance you register as already held is not a contribution. In a manual account
+without a linked bank account, a sale counts as a withdrawal even if the cash stays
+there, and reinvested income counts as a contribution. If you withdrew more than you
+contributed, the average is zero. The card says when missing movements make the average approximate.
+With fewer than 30 days of history there is no average, and only returns count. No contribution estimate appears for an
 undated goal or a target date today/in the past. These are estimates, not promised
 returns or scheduled transfers.
 

@@ -217,7 +217,7 @@ Privacy mode removes the chart and date inspector.
   zero.
 - `PrimaryGoalCard` — link to `/metas`: the first goal in the Metas page order
   (open goals first, smallest target first), with progress meter, current/target
-  in BRL (goals are never converted) and the server's projection ("No ritmo
+  in BRL (goals are never converted) and the server's projection (on pace when the average contribution covers the required one: "No ritmo
   para …" / "Atrás do ritmo … aporte de …"); "mais N metas" when there are
   others. No goals: one quiet line with a "Criar meta" link.
 - `TotalOwedCard` — link to `/pendencias`: `GET /api/payables/total-owed`, open

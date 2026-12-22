@@ -137,6 +137,8 @@ type PortfolioPosition struct {
 
 	openingBRL decimal.Decimal
 	flowsBRL   []datedFlow
+	// knownFlows is every flow up to `to`, whether or not a price covers it.
+	knownFlows []positionFlow
 }
 
 type datedFlow struct {
@@ -207,6 +209,10 @@ type Portfolio struct {
 	Totals    PortfolioTotals
 	Groups    []PortfolioGroup
 	Valuation valuation.Metadata
+
+	// omitted holds the positions the period leaves out (closed, with nothing
+	// to measure): their money movements still happened.
+	omitted []*PortfolioPosition
 }
 
 // BuildPortfolio values foreign holdings with the rate of the day `to`.
@@ -274,12 +280,16 @@ func BuildPortfolioValued(ctx context.Context, q Querier, query PortfolioQuery, 
 	}
 
 	positions := make([]*PortfolioPosition, 0, len(listed))
+	var omitted []*PortfolioPosition
 	for _, listedPosition := range listed {
 		built, include, err := loader.position(ctx, valued, listedPosition, opening, query.From == nil, to)
 		if err != nil {
 			return Portfolio{}, err
 		}
 		if !include {
+			if built != nil {
+				omitted = append(omitted, built)
+			}
 			continue
 		}
 		built.AccountName = accountName[built.AccountID]
@@ -297,6 +307,7 @@ func BuildPortfolioValued(ctx context.Context, q Querier, query PortfolioQuery, 
 	portfolio := Portfolio{
 		From: query.From, To: to, GroupBy: query.GroupBy, Source: query.Source, AccountID: query.AccountID,
 		Totals: aggregatePositions(positions, opening, to), Groups: []PortfolioGroup{}, Valuation: valued.Metadata,
+		omitted: omitted,
 	}
 	if portfolio.Totals.EndValue.IsPositive() {
 		for _, p := range positions {
@@ -424,8 +435,8 @@ func (l *portfolioLoader) book(ctx context.Context, accountID string) (*accountB
 	return book, nil
 }
 
-// position measures one holding. include is false for a holding that did not
-// exist inside the period: it neither held nor moved anything.
+// position measures one holding. include is false for a holding with nothing to
+// measure in the period; it is still returned when its flows are known.
 func (l *portfolioLoader) position(ctx context.Context, valued *valuation.Valuation, listed Position, opening *time.Time, sinceInception bool, to time.Time) (*PortfolioPosition, bool, error) {
 	result := &PortfolioPosition{
 		ID: listed.ID, Source: listed.Source, AccountID: listed.AccountID, AssetID: listed.AssetID,
@@ -526,6 +537,7 @@ func (l *portfolioLoader) position(ctx context.Context, valued *valuation.Valuat
 			return nil, false, nil
 		}
 	}
+	result.knownFlows = positionFlows(series.flowEvents(), to)
 	period, err := yieldOver(series, opening, to)
 	var reason *YieldUnavailableError
 	switch {
@@ -546,7 +558,7 @@ func (l *portfolioLoader) position(ctx context.Context, valued *valuation.Valuat
 		}
 	}
 	if period.StartValue.IsZero() && period.EndValue.IsZero() && len(flows) == 0 {
-		return nil, false, nil
+		return result, false, nil
 	}
 
 	result.OpeningOn, result.PartialStart = period.From, period.Partial
@@ -615,6 +627,7 @@ func (l *portfolioLoader) position(ctx context.Context, valued *valuation.Valuat
 			Ticker: result.Ticker, AssetType: result.AssetType, CurrencyCode: result.CurrencyCode, Quantity: result.Quantity,
 			HistoryComplete: result.HistoryComplete, UnavailableReason: YieldReasonNoRate,
 			InvestedUnavailableReason: YieldReasonNoRate, ReportedProfit: result.ReportedProfit, ReportedAsOf: result.ReportedAsOf,
+			knownFlows: result.knownFlows,
 		}, true, nil
 	}
 	result.Yield = result.EndValue.Sub(result.StartValue).Sub(result.Contributions).Add(result.Withdrawals)

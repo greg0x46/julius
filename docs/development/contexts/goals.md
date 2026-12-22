@@ -50,7 +50,7 @@ another engine. See `docs/development/architecture.md` (Domain engines).
 
 A goal with a **future** `target_date` carries a `projection` (null without a
 date, or when the date is today or past). It is computed on read, never stored,
-and assumes no new contributions other than the one it solves for.
+and its projected value assumes no new contributions.
 
 - **Monthly return.** The average appreciation or depreciation of the
   investments: `investments.BuildPortfolio` over the trailing 12 months ending
@@ -73,8 +73,26 @@ and assumes no new contributions other than the one it solves for.
 - **Required contribution** is the end-of-month deposit `C` such that
   `current_value × (1 + r)^n + C × ((1 + r)^n − 1) / r = target` (`gap / n` when
   `r` is zero). Exact decimal, not rounded; the UI rounds on display.
+- **Average contribution** (`average_monthly_contribution`): contributions minus
+  withdrawals of the positions (`Portfolio.NetContributions`) per month, over up to
+  12 months back from today. The months counted include the one of the first
+  known capital. Moving money between positions nets out, and a flow counts even
+  if no price covers its day. An `initial_balance` is capital already held, not a
+  contribution. Positions sold and no longer listed count too. Zero for a net
+  withdrawal, never negative; null under 30 days of capital.
+  `average_contribution_partial` flags a holding whose movements are incomplete
+  (`HistoryComplete` false) or a flow without an exchange rate.
+- **Missing history.** The average starts at the first known data, by the date of
+  each movement. Purchases the provider never sent are not inferred, so a holding
+  older than its reported movements counts only from the first one reported.
+- **Known limitation.** Only position flows count. In a manual account not linked
+  to a bank account, a sale left as custody cash lowers the average although
+  `invested_value` still includes the cash, and a deposit counts only once it buys.
+  Income of a manual account counts as a contribution when it buys more units.
 - **Status**: `reached` (current value already at or above the target),
-  `on_track` (appreciation alone reaches it; contribution `0`), `behind`.
+  `on_track` (appreciation alone reaches it, or the average contribution is at
+  least the required one), `behind`. A null average counts as no contributions.
+  When appreciation alone is enough, a net withdrawal does not make a goal behind.
 
 The return is the portfolio's historical average and the contribution assumes
 it repeats; it is an estimate, not a promise, and the card says so. It measures
@@ -94,8 +112,9 @@ no data is carried over.
 `projection`, `currency_code`, `created_at`, `updated_at` (money as decimal
 strings). `projection` is null or `{status, months_remaining, monthly_return,
 return_from, return_partial, projected_value, projected_progress,
-required_monthly_contribution}`; `monthly_return` and `return_from` are null
-without enough history.
+required_monthly_contribution, average_monthly_contribution,
+average_contribution_partial}`; `monthly_return`,
+`return_from` and `average_monthly_contribution` are null without enough history.
 Problems: `invalid-goal-input` (400), `goal-not-found` (404),
 `exchange-unavailable` / `goals-unavailable` (503).
 
@@ -108,7 +127,7 @@ months left, or "Sem data-alvo definida". A dashed "Adicionar nova meta"
 tile ends the grid; create/edit/delete. All HTTP goes through `src/api`; the page shows the
 backend `current_value`, `progress` and `projection` as-is. A dated goal shows
 the monthly contribution needed ("Nenhum" when appreciation alone is enough)
-plus the average monthly return and the projected value (and percent of the
+plus the average monthly contribution, the average monthly return and the projected value (and percent of the
 target) on the date with no new contributions.
 Completion requires `progress >= 1` using exact decimal comparison. The whole
 percentage and ring stay at most 99% below that boundary; reached goals fill the
