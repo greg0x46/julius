@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
-import { HomePage } from "../pages/HomePage";
+import { HomePage, AnalysisPage } from "../pages/HomePage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { App } from "./App";
 import { LegacySettingsRedirect } from "./LegacySettingsRedirect";
@@ -114,6 +114,10 @@ export function AppRouter() {
             }
           >
             <Route index element={<HomePage />} />
+            <Route path="hoje" element={<HomePage />} />
+            <Route path="analise" element={<AnalysisPage />} />
+            <Route path="investimentos/desempenho" element={<InvestmentsPage />} />
+            <Route path="investimentos/alocacao" element={<InvestmentsPage />} />
             <Route path="configuracoes/open-banking" element={<SyncRunListPage />} />
             <Route path="configuracoes/open-banking/sync-runs/:id" element={<SyncRunDetailPage />} />
             <Route path="contas-e-cartoes" element={<AccountsPage />} />

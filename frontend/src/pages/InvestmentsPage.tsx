@@ -1,8 +1,9 @@
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useTranslation } from "../i18n/context";
 import { ApiError } from "../api/problems";
 import { BankOutlined, PieChartOutlined, SwapOutlined } from "../components/ui/icons";
 import { Alert } from "../components/ui";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import type {
   InvestmentPeriodGroup,
@@ -32,7 +33,7 @@ import { CreateActionMenu, Page, PageAction, PageTabs } from "../components/layo
 import { useFeedback } from "../components/shared/useFeedback";
 import { useAccounts } from "../hooks/useAccounts";
 import { useInvestmentWorkspace } from "../hooks/useInvestmentWorkspace";
-import { usePeriod } from "../hooks/usePeriod";
+import { isValidPeriod, usePeriod } from "../hooks/usePeriod";
 import { useToday } from "../hooks/useToday";
 import { errorMessage } from "../presentation/errors";
 import { periodRequest } from "../presentation/investmentPeriod";
@@ -45,7 +46,23 @@ export function InvestmentsPage() {
   const workspace = useInvestmentWorkspace();
   const financialAccounts = useAccounts();
   const feedback = useFeedback();
-  const { period, setPeriod, presets } = usePeriod();
+  const { pathname } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const tab = pathname.endsWith("/desempenho") ? "performance" : pathname.endsWith("/alocacao") ? "allocation" : "portfolio";
+  const shared = usePeriod();
+  const [initialPeriod] = useState(shared.period);
+  const from = params.get("from");
+  const to = params.get("to");
+  const period = params.get("period") === "all" ? { from: null, to: null } as const :
+    from && to && isValidPeriod({ from, to }) ? { from, to } : initialPeriod;
+  const presets = shared.presets;
+  const periodParams = (start: string | null, end: string | null) =>
+    new URLSearchParams(start && end ? { from: start, to: end } : { period: "all" });
+  const setPeriod = (start: string | null, end: string | null) => {
+    shared.setPeriod(start, end);
+    setParams(periodParams(start, end));
+  };
+  const search = periodParams(period.from, period.to).toString();
   const today = useToday().format("YYYY-MM-DD");
 
   const [groupBy, setGroupBy] = useState<InvestmentPeriodGrouping>("class");
@@ -63,7 +80,7 @@ export function InvestmentsPage() {
 
   // Manual holdings may sit in a manual account or next to a connection's holdings.
   const holdingAccounts = workspace.accounts.filter((account) => account.active);
-  const request = useMemo(() => periodRequest(period, today), [period, today]);
+  const request = periodRequest(period, today);
 
   const run = async (action: () => Promise<unknown>, fallback: string, done?: string) => {
     setActionError(null);
@@ -179,6 +196,7 @@ export function InvestmentsPage() {
 
   const createMenu = (
     <CreateActionMenu
+      dialog
       label={t("add")}
       options={[
         {
@@ -217,7 +235,8 @@ export function InvestmentsPage() {
   return (
     <Page
       title={t("investments")}
-      description={t("investmentsDescription")}
+      className="investments-page"
+
       compactMobileHeader
       context={
         <PeriodNavigator
@@ -231,7 +250,6 @@ export function InvestmentsPage() {
       }
       actions={
         <>
-          {createMenu}
           <PageAction
             icon={<BankOutlined aria-hidden="true" />}
             label={t("accountList")}
@@ -239,9 +257,14 @@ export function InvestmentsPage() {
             disabled={workspace.isLoading || Boolean(workspace.error)}
             onClick={() => setAccountsScope({ accountId: null, positionId: null })}
           />
+          {createMenu}
         </>
       }
-      tabs={<PageTabs label={t("groupPositionsBy")} options={groupingOptions} value={groupBy} onChange={setGroupBy} />}
+      tabs={<nav className="investment-tabs" aria-label={t("investments")}>
+        <Link to={`/investimentos?${search}`} aria-current={tab === "portfolio" ? "page" : undefined}>{t("portfolioTab")}</Link>
+        <Link to={`/investimentos/desempenho?${search}`} aria-current={tab === "performance" ? "page" : undefined}>{t("performanceTab")}</Link>
+        <Link to={`/investimentos/alocacao?${search}`} aria-current={tab === "allocation" ? "page" : undefined}>{t("allocationTab")}</Link>
+      </nav>}
     >
       {workspace.error && !workspace.isLoading && (
         <UnavailableState onRetry={() => void workspace.refetch()}>
@@ -260,8 +283,14 @@ export function InvestmentsPage() {
       )}
 
       <InvestmentPeriodView
+        view={tab}
+        open={setAccountsScope}
+        operations={workspace.operations}
+        grouping={<PageTabs label={t("groupPositionsBy")}
+          options={tab === "allocation" ? groupingOptions.slice(0,2) : groupingOptions}
+          value={tab === "allocation" && groupBy === "none" ? "class" : groupBy} onChange={setGroupBy} />}
         request={request}
-        groupBy={groupBy}
+        groupBy={tab === "allocation" && groupBy === "none" ? "class" : groupBy}
         workspacePositions={workspace.positions}
         onNewPosition={() => (holdingAccounts.length === 0 ? openAccountCreate() : openPositionCreate())}
         positionMenu={menus.positionMenu}

@@ -247,8 +247,10 @@ export function InvestmentPositionsPeriod({
   const idBase = useId();
   // Eight columns need the room of a wide screen; below it the rows stack.
   const stacked = !Grid.useBreakpoint().xl;
-  // Groups start collapsed: the subtotal and share are the answer, the rows the detail.
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // Show the holdings immediately on the default class view.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(data.group_by === "class" ? data.groups.map(group => group.key) : []),
+  );
   const toggle = (key: string) =>
     setExpanded((current) => {
       const next = new Set(current);

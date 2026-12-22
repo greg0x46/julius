@@ -1,5 +1,5 @@
 import type { TimelineDayPoint } from "../api/contracts";
-import { clampBRLAtZero, divideBRLFloor, minBRL } from "./money";
+import { subtractBRL, clampBRLAtZero, divideBRLFloor, minBRL } from "./money";
 
 /**
  * The most that can be spent every day, from the first point on, without the
@@ -23,4 +23,14 @@ export function dailyAllowance(points: Pick<TimelineDayPoint, "balance">[], star
       divideBRLFloor(clampBRLAtZero(minBRL([point.balance, startingBalance])), index + 1),
     ),
   );
+}
+
+/** A one-off payment today reduces the anchor and each remaining close equally. */
+export function simulateExpense(base: { starting_balance: string; points: Pick<TimelineDayPoint, "balance">[] }, amount: string) {
+  const points = base.points.map(({ balance }) => ({ balance: subtractBRL(balance, amount) }));
+  return {
+    low: minBRL(points.map(point => point.balance)),
+    end: points[points.length - 1].balance,
+    allowance: dailyAllowance(points, subtractBRL(base.starting_balance, amount)),
+  };
 }

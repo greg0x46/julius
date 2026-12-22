@@ -2,17 +2,17 @@
 
 :root {
   color-scheme: light;
-  --color-text: #172b4d;
+  --color-text: #182540;
   --color-text-secondary: #5d697c;
   --color-text-tertiary: #5d697c;
   --color-category-violet: #4a3aa7;
   --color-accent: #1baf7a;
-  --color-primary: #2457a6;
-  --color-primary-hover: #1b4585;
+  --color-primary: #2856dc;
+  --color-primary-hover: #1841b9;
   --color-on-primary: #ffffff;
-  --color-money-in: #1f6f46;
-  --color-success: #1f6f46;
-  --color-danger: #c4302b;
+  --color-money-in: #08795e;
+  --color-success: #08795e;
+  --color-danger: #c7354a;
   --color-warning: #f2a900;
   --color-warning-text: #8a5a00;
   --color-info: #3b5b8c;
@@ -24,7 +24,7 @@
   --color-hover: rgba(23, 43, 77, 0.035);
   --color-border-strong: #858f9e;
   --color-border: #e5e9f0;
-  --color-bg: #f5f7fa;
+  --color-bg: #f5f7fc;
   --color-surface: #ffffff;
   --color-app-bar: #010409;
   --color-selected: #e9eff8;
@@ -62,7 +62,7 @@
     --color-text-tertiary: #9da5af;
     --color-category-violet: #8f80e8;
     --color-accent: #3fb950;
-    --color-primary: #58a6ff;
+    --color-primary: #86aaff;
     --color-primary-hover: #79c0ff;
     --color-on-primary: #0d1117;
     --color-money-in: #56d364;
@@ -94,7 +94,7 @@
   --color-text-tertiary: #9da5af;
   --color-category-violet: #8f80e8;
   --color-accent: #3fb950;
-  --color-primary: #58a6ff;
+  --color-primary: #86aaff;
   --color-primary-hover: #79c0ff;
   --color-on-primary: #0d1117;
   --color-money-in: #56d364;

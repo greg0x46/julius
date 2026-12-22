@@ -458,16 +458,14 @@ export function ConfigurableFilters<Values extends object>({
         start={
           <>
             {mainFields.map((field) => renderField(field, quickValues, true))}
+            {shortcuts}
             <FilterButton activeCount={advancedCount} onClick={() => setAdvancedOpen(true)} />
           </>
         }
         end={end}
         chips={
-          shortcuts || chipList ? (
-            // One row: it scrolls sideways on a phone instead of stacking
-            // shortcuts and active chips into a second and third line.
+          chipList ? (
             <div className="filter-chips-row">
-              {shortcuts}
               {chipList}
             </div>
           ) : undefined

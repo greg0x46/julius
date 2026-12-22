@@ -5,6 +5,7 @@ import {
   type MoneyDirection,
   type MoneyToneKind,
 } from "../../presentation/money";
+import { usePrivacy } from "../../presentation/privacy";
 import { useReportCurrency } from "../../hooks/useReportCurrency";
 
 interface MoneyProps {
@@ -27,8 +28,9 @@ interface MoneyProps {
  */
 export function Money({ value, currencyCode, tone, size, direction, report, className = "" }: MoneyProps) {
   const reportCurrency = useReportCurrency();
+  const hidden = usePrivacy();
   const { color } = moneyTone(value, tone, direction);
-  const classes = ["money", `money-${color}`, size ? `money-size-${size}` : "", className]
+  const classes = ["money", `money-${hidden ? "neutral" : color}`, size ? `money-size-${size}` : "", className]
     .filter(Boolean)
     .join(" ");
   return <span className={classes}>{(report ?? currencyCode === undefined) ? formatToneReportMoney(value, currencyCode ?? reportCurrency, tone, direction) : formatToneMoney(value, currencyCode ?? reportCurrency, tone, direction)}</span>;

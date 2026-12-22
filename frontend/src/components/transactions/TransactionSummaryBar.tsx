@@ -10,26 +10,14 @@ import { DataCardSummary } from "../layout/DataCard";
 import { Money } from "../shared/Money";
 import { useCompactScreen } from "../shared/useCompactScreen";
 
-/**
- * The summary strip of the transactions DataCard: how many rows and the
- * result of everything the filters matched, with the inflow / outflow
- * figures and the note about what the totals include.
- *
- * On a phone the strip stays one ~40px line — "19 transações · Resultado
- * -R$ 2.656,18" — with a chevron that unfolds Entradas, Saídas and the note;
- * the figures that explain the result are not worth a permanent half
- * screen of a sticky bar. On a wide screen everything shows, in one quiet
- * line without icons or big figures.
- */
+/** Consolidated query totals. Phones disclose the two flows on demand. */
 export function TransactionSummaryBar({
   totals,
   reporting,
-  totalItems,
   busy,
 }: {
   totals: CurrencyTotals[];
   reporting?: ReportingSummary;
-  totalItems: number;
   busy?: boolean;
 }) {
   const { t, language } = useTranslation();
@@ -47,9 +35,6 @@ export function TransactionSummaryBar({
     >
       <div className={`transaction-summary-bar ${expanded ? "is-expanded" : ""}`}>
         <p className="transaction-summary-line">
-          <span className="transaction-summary-count">
-            {t(totalItems === 1 ? "transactionCountOne" : "transactionCountMany", { count: totalItems.toLocaleString(language) })}
-          </span>
           <span className="transaction-summary-figure transaction-summary-result">
             <span className="transaction-summary-label">{t("result")}</span>
             {brl ? <Money value={brl.balance} currencyCode={brl.currency_code} report tone="result" className="transaction-summary-value" /> : <span role="status">{reporting ? reportingLabel(reporting, language) : t("totalUnavailable")}</span>}

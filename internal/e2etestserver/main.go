@@ -15,6 +15,7 @@ import (
 
 	"github.com/greg0x46/julius/internal/auth"
 	"github.com/greg0x46/julius/internal/db"
+	"github.com/greg0x46/julius/internal/demo"
 	"github.com/greg0x46/julius/internal/httpapi"
 	"github.com/greg0x46/julius/internal/settings"
 )
@@ -22,6 +23,7 @@ import (
 func main() {
 	database := flag.String("db", "", "isolated database path")
 	frontend := flag.String("frontend", "", "built frontend directory")
+	seed := flag.Bool("demo", false, "populate an empty database with synthetic demo data")
 	flag.Parse()
 	if *database == "" || *frontend == "" {
 		log.Fatal("db and frontend are required")
@@ -32,7 +34,11 @@ func main() {
 	}
 	defer conn.Close()
 	master := make([]byte, 32) // Synthetic key, confined to the disposable database.
-	if err := auth.NewStore(conn).Initialize(context.Background(), "owner@example.test", "synthetic-e2e-password", master, nil); err != nil {
+	if *seed {
+		if _, err := demo.Seed(context.Background(), conn, demo.Options{Master: master, PublicURL: "http://127.0.0.1", Now: time.Now()}); err != nil {
+			log.Fatal(err)
+		}
+	} else if err := auth.NewStore(conn).Initialize(context.Background(), "owner@example.test", "synthetic-e2e-password", master, nil); err != nil {
 		log.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -40,7 +46,7 @@ func main() {
 		log.Fatal(err)
 	}
 	origin := "http://" + listener.Addr().String()
-	config := auth.Config{PublicURL: origin}
+	config := auth.Config{PublicURL: origin, Demo: *seed}
 	if err := config.Validate(); err != nil {
 		log.Fatal(err)
 	}

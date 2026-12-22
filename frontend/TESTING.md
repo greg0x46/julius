@@ -277,3 +277,13 @@ Tests should query controls by role and accessible name. Native date fields
 accept `YYYY-MM-DD`; money inputs and exact fractional quantities are textboxes
 with a decimal keyboard, while integral counts remain spinbuttons. Chart tests
 exercise the actual SVG and accessible date inspector, without chart mocks.
+
+## Redesign screenshots
+
+Run `npm run test:e2e -- redesign.spec.ts` with Playwright Chromium installed.
+The fixture launches a disposable SQLite server with the built-in demo seed.
+The suite captures six routes at 1440 and 390 pixels in light and dark mode
+under `test-results/`. It checks for horizontal overflow, toggles privacy
+by keyboard, inspects visible and accessible money labels, and navigates
+back and forward across investment tabs. Other suites keep isolated,
+initially empty accounts.

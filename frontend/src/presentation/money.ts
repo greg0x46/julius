@@ -1,3 +1,4 @@
+import { mask, valuesHidden } from "./privacy";
 import { translate, type Language } from "../i18n/messages";
 import { compareDecimals, divideDecimalFloor, roundDecimal, subtractDecimals, sumDecimals } from "./decimal";
 
@@ -8,6 +9,7 @@ import { compareDecimals, divideDecimalFloor, roundDecimal, subtractDecimals, su
  * least two decimals.
  */
 export function formatMoney(value: string, currencyCode: string): string {
+  if (valuesHidden()) return mask;
   if (currencyCode === "BRL") return formatBRL(value);
   const negative = !isZeroDecimal(value) && value.startsWith("-");
   const unsigned = value.replace(/^-/, "");
@@ -22,12 +24,14 @@ function fixedTwo(value: string): string {
 }
 
 export function formatBRL(value: string): string {
+  if (valuesHidden()) return mask;
   const rounded = roundDecimal(value, 2);
   return `${rounded.startsWith("-") ? "-" : ""}R$\u00a0${fixedTwo(rounded)}`;
 }
 
 /** `formatToneMoney` for a consolidated (reference-currency) figure. */
 export function formatToneReportMoney(value: string, currencyCode: string, kind: MoneyToneKind, direction?: MoneyDirection): string {
+  if (valuesHidden()) return mask;
   const magnitude = formatReportMoney(value.trim().replace(/^-/, ""), currencyCode);
   if (kind === "flow" || kind === "result") return `${moneyTone(value, kind, direction, currencyCode).sign}${magnitude}`;
   return isZeroDecimal(roundDecimal(value, 2)) || !value.trim().startsWith("-") ? magnitude : `-${magnitude}`;
@@ -38,6 +42,7 @@ export function formatSignedMoney(
   classification: "inflow" | "outflow" | "unclassified",
   currencyCode: string,
 ): string {
+  if (valuesHidden()) return mask;
   const unsigned = value.startsWith("-") ? value.slice(1) : value;
   const zero = currencyCode === "BRL" ? roundDecimal(unsigned, 2) === "0.00" : isZeroDecimal(unsigned);
   const sign = zero ? "" : classification === "inflow" ? "+" : classification === "outflow" ? "-" : "";
@@ -113,6 +118,7 @@ export function moneyTone(value: string, kind: MoneyToneKind, direction?: MoneyD
 }
 
 export function formatToneMoney(value: string, currencyCode: string, kind: MoneyToneKind, direction?: MoneyDirection): string {
+  if (valuesHidden()) return mask;
   const magnitude = formatMoney(value.trim().replace(/^-/, ""), currencyCode);
   if (kind === "flow" || kind === "result") return `${moneyTone(value, kind, direction, currencyCode).sign}${magnitude}`;
   const zero = currencyCode === "BRL" ? isZeroDecimal(roundDecimal(value, 2)) : isZeroDecimal(value);
@@ -120,15 +126,18 @@ export function formatToneMoney(value: string, currencyCode: string, kind: Money
 }
 
 export function formatToneBRL(value: string, kind: MoneyToneKind, direction?: MoneyDirection): string {
+  if (valuesHidden()) return mask;
   return formatToneMoney(value, "BRL", kind, direction);
 }
 
 export function formatSignedBRL(value: string, classification: MoneyDirection): string {
+  if (valuesHidden()) return mask;
   return formatSignedMoney(value, classification, "BRL");
 }
 
 /** Consolidated figures keep the same two-decimal presentation in every currency. */
 export function formatReportMoney(value: string, currencyCode: string): string {
+  if (valuesHidden()) return mask;
   return currencyCode === "BRL"
     ? formatBRL(value)
     : `${value.startsWith("-") ? "-" : ""}${currencyCode}\u00a0${fixedTwo(value).replace("-", "")}`;

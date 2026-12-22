@@ -24,7 +24,7 @@ const sparkHeight = 36;
  * said so, never zero.
  */
 export function NetWorthSummaryCard() {
-  const { t, language } = useTranslation();
+  const { t, language, hidden } = useTranslation();
   const title = t("netWorth");
   const netWorth = useNetWorth();
 
@@ -57,7 +57,7 @@ export function NetWorthSummaryCard() {
   }
 
   const trend = netWorthTrend(netWorth.series, latest);
-  const since = trend ? formatDayMonth(trend.since, language) : null;
+  const since = trend ? formatDayMonth(trend.since.slice(0, 10), language) : null;
 
   return (
     <ReportCurrencyContext.Provider value={latest.currency_code ?? "BRL"}>
@@ -66,7 +66,7 @@ export function NetWorthSummaryCard() {
           <span className="home-tile-figure">
             <Money value={latest.total} tone="balance" />
           </span>
-          {trend && trend.values.length > 1 && (
+          {!hidden && trend && trend.values.length > 1 && (
             <svg
               className="home-sparkline"
               viewBox={`0 0 ${sparkWidth} ${sparkHeight}`}

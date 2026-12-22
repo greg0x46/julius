@@ -33,7 +33,8 @@ interface GoalProgressRingProps {
  * colour moves from red to green with the progress.
  */
 export function GoalProgressRing({ percent, tone, label }: GoalProgressRingProps) {
-  const { t } = useTranslation();
+  const { t, hidden } = useTranslation();
+  if (hidden) return <span>••••</span>;
   const clamped = Math.min(100, Math.max(0, percent));
   const offset = CIRCUMFERENCE * (1 - clamped / 100);
   const text = `${percent}%`;

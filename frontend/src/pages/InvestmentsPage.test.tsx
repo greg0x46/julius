@@ -15,6 +15,7 @@ import {
   manualAccount,
   manualPosition,
   periodTesouro,
+  periodTotals,
   periodUnavailable,
   summary,
   syncedPosition,
@@ -475,4 +476,44 @@ it("updates the portfolio summary and grouping controls in English", async () =>
   await userEvent.click(screen.getByRole("button", { name: "Accounts" }));
   expect(screen.getByRole("dialog", { name: "Investment accounts" })).toBeVisible();
   expect(screen.getAllByText("Available today").length).toBeGreaterThan(0);
+});
+
+it("keeps the reporting period in the dashboard links and discloses partial history", async () => {
+  renderPage();
+  await screen.findByRole("region", { name: /Carteira em/ });
+  const performance = screen.getByRole("link",{name:"Desempenho"});
+  expect(performance).toHaveAttribute("href","/investimentos/desempenho?from=2025-09-01&to=2025-09-30");
+  await userEvent.click(performance);
+  expect(await screen.findByText("Aportes líquidos")).toBeVisible();
+  expect(screen.getByText(/Histórico parcial/)).toBeVisible();
+  expect(screen.getByText(/520,00/)).toBeVisible();
+  await userEvent.click(screen.getByRole("link",{name:"Alocação"}));
+  const groups = await screen.findByRole("region",{name:"Distribuição"});
+  const segment = within(groups).getByRole("button",{name:/Multimercado/});
+  await userEvent.click(segment);
+  expect(segment).toHaveAttribute("aria-pressed","true");
+  const weights = screen.getByRole("region",{name:"Peso por ativo"});
+  expect(within(weights).getByText(periodUnavailable.name)).toBeVisible();
+  expect(within(weights).queryByText(periodTesouro.name)).toBeNull();
+  await userEvent.click(segment);
+  expect(within(weights).getByText(periodTesouro.name)).toBeVisible();
+});
+
+it("samples real closing dates with a fixed start, then switches metrics without new requests", async () => {
+  vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params =>
+    investmentPeriodFixture({
+      from: params.from, to: params.to, group_by: params.groupBy,
+      totals: { ...periodTotals, partial:false, positions_unavailable:0, positions_partial_start:0 },
+    }));
+  renderPage();
+  await screen.findByRole("region",{name:/Carteira em/});
+  await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
+  expect(await screen.findByRole("img",{name:"Rendimento acumulado"})).toBeVisible();
+  const queries = vi.mocked(portfolioApi.getInvestmentPeriod).mock.calls;
+  expect(new Set(queries.map(([params])=>params.to)).size).toBe(9);
+  expect(queries.every(([params])=>params.from==="2025-09-01")).toBe(true);
+  const before = queries.length;
+  await userEvent.click(screen.getByRole("radio",{name:"Saldo"}));
+  expect(screen.getByRole("img",{name:"Evolução do saldo"})).toBeVisible();
+  expect(queries.length).toBe(before);
 });

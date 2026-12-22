@@ -47,7 +47,7 @@ export function LinePlot({
   markers = [],
   label,
 }: LinePlotProps) {
-  const { t, language } = useTranslation();
+  const { t, language, hidden } = useTranslation();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const selectedIndex = selectedDate == null ? -1 : dates.indexOf(selectedDate);
   const selected = selectedIndex >= 0 ? selectedIndex : null;
@@ -64,7 +64,8 @@ export function LinePlot({
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [hidden]);
+  if (hidden) return <p>••••</p>;
   const values = series
     .flatMap((line) => line.values.filter((value) => value != null).map(Number))
     .filter(Number.isFinite);
@@ -147,7 +148,7 @@ export function LinePlot({
           opacity={0.5}
         />
         {dates.map((date, index) =>
-          index % tickEvery === 0 || index === dates.length - 1 ? (
+          index === dates.length - 1 || (index % tickEvery === 0 && dates.length - 1 - index >= tickEvery / 2) ? (
             <text
               key={date}
               x={x(index)}

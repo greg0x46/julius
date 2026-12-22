@@ -7,8 +7,8 @@
 // down is not an "expense" — except the single red marker for the lowest
 // balance, which is a warning and so is allowed the danger red.
 export const balanceChartColor = {
-  realized: "var(--color-text)",
-  projected: "var(--color-accent)",
+  realized: "var(--color-primary)",
+  projected: "var(--color-primary)",
   simulation: "var(--color-info)",
   lowest: "var(--color-danger)",
   grid: "var(--color-border)",

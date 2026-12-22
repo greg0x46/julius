@@ -25,11 +25,15 @@ export const I18nContext = createContext({
   setLanguage: (() => {}) as (language: Language) => void,
 });
 
+import { usePrivacy } from "../presentation/privacy";
+
 export function useTranslation() {
+  const hidden = usePrivacy();
   const { language, setLanguage } = useContext(I18nContext);
   const t = useCallback((key: MessageKey, values?: Record<string, string | number>) => translate(language, key, values), [language]);
   return {
     language,
+    hidden,
     setLanguage,
     t,
   };

@@ -34,7 +34,10 @@ test("pages run under the response CSP without violations", async ({ page }) => 
   expect(await violations(page)).toEqual([]);
 
   for (const [path, title] of [
-    ["/", "Início"],
+    ["/", "Hoje"],
+    ["/analise", "Análise"],
+    ["/investimentos/desempenho", "Investimentos"],
+    ["/investimentos/alocacao", "Investimentos"],
     ["/transacoes", "Transações"],
     ["/configuracoes/geral", "Geral"],
     ["/configuracoes/seguranca", "Segurança"],

@@ -39,7 +39,7 @@ function ProjectionLine({ goal }: { goal: Goal }) {
  * goals it is a quiet invitation to create one rather than an empty card.
  */
 export function PrimaryGoalCard() {
-  const { t } = useTranslation();
+  const { t, hidden } = useTranslation();
   const goals = useGoals();
 
   if (goals.isLoading) {
@@ -79,6 +79,7 @@ export function PrimaryGoalCard() {
   return (
     <HomeTile label={`${t("goal")} · ${goal.name}`} to={route}>
       <span className="home-tile-line">
+        {hidden ? "••••" : <>
         <span className="home-tile-figure">{percent}%</span>
         <span
           className="home-meter"
@@ -90,6 +91,7 @@ export function PrimaryGoalCard() {
         >
           <span className="home-meter-fill" style={{ width: `${Math.min(percent, 100)}%` }} />
         </span>
+        </>}
         <span className="home-tile-note is-optional">
           <Money currencyCode={goal.currency_code} value={goal.current_value} tone="neutral" /> {t("of")}{" "}
           <Money currencyCode={goal.currency_code} value={goal.target_amount} tone="neutral" />

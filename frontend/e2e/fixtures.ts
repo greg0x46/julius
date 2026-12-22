@@ -8,12 +8,14 @@ import { createInterface } from "node:readline";
 
 export const credentials = { email: "owner@example.test", password: "synthetic-e2e-password" };
 
-export const test = base.extend({
-  baseURL: async ({ browserName }, provide, testInfo) => {
+export const test = base.extend<{ synthetic: boolean }>({
+  synthetic: [false, { option: true }],
+  baseURL: async ({ browserName, synthetic }, provide, testInfo) => {
     void browserName;
     const directory = await mkdtemp(join(tmpdir(), "julius-e2e-db-"));
     const server = spawn(process.env.JULIUS_E2E_SERVER!, [
       "-db", join(directory, "test.db"), "-frontend", resolve("dist"),
+      ...(synthetic ? ["-demo"] : []),
     ], { stdio: ["ignore", "pipe", "pipe"] });
     let logs = "";
     server.stderr.on("data", (chunk) => { logs += chunk.toString(); });

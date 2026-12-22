@@ -1,3 +1,4 @@
+import { usePrivacy } from "../../presentation/privacy";
 import {
   useLayoutEffect,
   useRef,
@@ -27,6 +28,7 @@ export function MoneyInput({
   placeholder = "0,00",
   ...props
 }: MoneyInputProps) {
+  const hidden = usePrivacy();
   const [internal, setInternal] = useState(defaultValue ?? "");
   const [editing, setEditing] = useState<string | null>(null);
   const current = value === undefined ? internal : (value ?? "");
@@ -47,7 +49,8 @@ export function MoneyInput({
       <input
         {...props}
         ref={input}
-        type="text"
+        type={hidden ? "password" : "text"}
+        autoComplete="off"
         className="ui-input"
         inputMode="decimal"
         placeholder={placeholder}

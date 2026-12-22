@@ -235,7 +235,6 @@ export function TransactionsPage() {
   return (
     <Page
       title={t("transactions")}
-      description={t("transactionsDescription")}
       className="transactions-page"
       compactMobileHeader
       context={
@@ -248,8 +247,22 @@ export function TransactionsPage() {
           bare
         />
       }
-      actions={createAction}
     >
+      <div className="ledger-summary">
+        {
+          data ? (
+            <TransactionSummaryBar
+              reporting={data.reporting}
+              totals={data.page.total_items === 0 ? [] : data.totals}
+              busy={query.isFetching}
+            />
+          ) : query.isPending ? (
+            <section className="data-card-summary" aria-label={t("loadingFinancialSummary")} aria-busy="true">
+              <Skeleton active paragraph={{ rows: 1 }} title={false} />
+            </section>
+          ) : undefined
+        }
+      </div>
       <TransactionFilterBar
         applied={filters}
         emptyValues={initialFilters}
@@ -289,23 +302,7 @@ export function TransactionsPage() {
         }
       />
 
-      <DataCard
-        className="transactions-card"
-        summary={
-          data ? (
-            <TransactionSummaryBar
-              reporting={data.reporting}
-              totalItems={data.page.total_items}
-              totals={data.page.total_items === 0 ? [] : data.totals}
-              busy={query.isFetching}
-            />
-          ) : query.isPending ? (
-            <section className="data-card-summary" aria-label={t("loadingFinancialSummary")} aria-busy="true">
-              <Skeleton active paragraph={{ rows: 1 }} title={false} />
-            </section>
-          ) : undefined
-        }
-      >
+      <DataCard className="transactions-card">
         {data && <ReportValuation valuation={data}>{null}</ReportValuation>}
         {query.isPending && <ResultsSkeleton />}
         {query.isError && !data && (
@@ -407,6 +404,7 @@ export function TransactionsPage() {
           </div>
         )}
       </DataCard>
+      <div className="legacy-actions">{createAction}</div>
       <TransactionPanel
         item={selected}
         categories={categories.categories}

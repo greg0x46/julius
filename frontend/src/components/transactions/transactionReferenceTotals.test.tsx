@@ -43,7 +43,7 @@ describe("transaction reference totals", () => {
       const report = currency === "USD" ? usd : summary("BRL", native[0]);
       view.rerender(
         <>
-          <TransactionSummaryBar totalItems={1} totals={native} reporting={report} />
+          <TransactionSummaryBar totals={native} reporting={report} />
           <TransactionGroupHeader group={{ ...transactionResult.groups[0], reporting: report }} />
         </>,
       );
