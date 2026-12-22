@@ -125,7 +125,7 @@ func TestGetNetWorthFollowsTheDataOnEveryRead(t *testing.T) {
 
 func TestGetNetWorthValuesForeignCashAndRecordsTheRates(t *testing.T) {
 	srv, conn := newTestServer(t)
-	now := time.Now().UTC()
+	now := time.Now().In(defaultZone(t)) // "today" is a day of the configured zone
 	stamp := db.FormatTime(now)
 	day := now.Format("2006-01-02")
 	sourceID, syncRunID, rawImportID := uuid.NewString(), uuid.NewString(), uuid.NewString()
@@ -172,7 +172,7 @@ func TestGetNetWorthValuesForeignCashAndRecordsTheRates(t *testing.T) {
 // day's provenance.
 func TestGetNetWorthRevaluesEachPastDayInTheReferenceCurrency(t *testing.T) {
 	srv, conn := newTestServer(t)
-	now := time.Now().UTC() // rates exist per UTC day, whatever the server's zone
+	now := time.Now().In(defaultZone(t)) // days are those of the configured zone
 	stamp := db.FormatTime(now)
 	today, yesterday := now.Format("2006-01-02"), now.AddDate(0, 0, -1).Format("2006-01-02")
 	exec := func(query string, args ...any) {
@@ -200,7 +200,6 @@ func TestGetNetWorthRevaluesEachPastDayInTheReferenceCurrency(t *testing.T) {
 		t.Fatalf("no point for %s in %d points", yesterday, len(series))
 	}
 	assertMoney(t, "yesterday at yesterday's rate", past["total"], "100")
-	// Today is valued on the latest day a rate can exist, whatever the server's zone.
 	assertMoney(t, "today at today's rate", worth["latest"].(map[string]any)["total"], "80")
 	if past["currency_code"] != "USD" || past["fx"].(map[string]any)["source"] != "synthetic" {
 		t.Fatalf("lost FX provenance: %+v", past)

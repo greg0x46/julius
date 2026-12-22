@@ -53,7 +53,9 @@ converter skips it.
   failed pair alone for a cooldown, and days whose rate is stored keep their
   figures), a foreign movement with no amount in its account's currency lying
   after it, or a provider holding with no price at all. Today failing to value
-  is an error (503 `exchange-unavailable`). Today is the caller's calendar day, but
+  is an error (503 `exchange-unavailable`). Every day, past ones
+  included, is a calendar day in the configured timezone: a movement at 22:00 in
+  São Paulo belongs to that day, not to the next UTC one. Today is that zone's day, but
   is valued on the latest day a rate can exist (the UTC day when the local date is
   already ahead of it), and the point's `valuation.valued_at` says which.
 - Goals (`internal/goals`) read the same investments line through

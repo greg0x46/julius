@@ -13,6 +13,9 @@ import (
 
 func TestReferenceCurrencyValuesReportsWithoutChangingRecords(t *testing.T) {
 	srv, conn := newTestServer(t)
+	// Reports take the UTC day's rate and wealth the configured zone's; with UTC
+	// configured both read the same day at any hour.
+	setTimezone(t, srv.URL, "UTC")
 	holding := insertInvestment(t, conn)
 	account := investmentCall(t, srv, http.MethodPost, "/api/accounts", map[string]any{"name": "Conta de teste", "currency_code": "BRL", "opening_balance": "500"}, 201)
 	now := time.Now().UTC()
