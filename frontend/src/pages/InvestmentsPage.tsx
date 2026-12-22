@@ -245,7 +245,6 @@ export function InvestmentsPage() {
           presets={presets}
           onChange={setPeriod}
           reset={{ preset: "this-month", label: t("thisMonth") }}
-          bare
         />
       }
       actions={

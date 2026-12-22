@@ -28,14 +28,15 @@
   height: 36px;
   width: 36px;
   padding: 0;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  color: var(--color-text-secondary);
+  color: var(--color-text);
   font-size: var(--fs-row);
 }
-.display-controls .ui-btn:is(:hover, [aria-pressed="true"]) {
+.display-controls .ui-btn:is(:hover, [aria-pressed="true"], [aria-checked="true"]) {
   color: var(--color-primary);
+  border-color: var(--color-primary);
   background: var(--color-selected);
 }
 .app-header .display-controls {
@@ -227,8 +228,8 @@ button.figure-row,
   white-space: nowrap;
 }
 .transactions-page .filter-quick-toggle[aria-pressed="true"] {
-  background: var(--color-surface);
-  color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   border-radius: var(--radius-sm);
 }
 .legacy-actions {
@@ -472,7 +473,7 @@ button.figure-row,
 .investments-page .page-actions .page-action:not(.create-action-trigger) {
   background: var(--color-surface);
   color: var(--color-text);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
 }
 .insights .figure-row {
   flex-wrap: wrap;

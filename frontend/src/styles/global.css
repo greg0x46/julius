@@ -278,13 +278,6 @@ body {
   font-weight: 500;
 }
 
-/* ---- Segmented: the selected thumb reads off a hairline ring, not a shadow
-   (the track is a shade darker than the page, see theme/tokens.json). ---- */
-
-.ui-segmented label[data-active="true"] {
-  box-shadow: 0 0 0 1px var(--color-border);
-}
-
 /* ---- Touch targets on a phone. Visual sizes stay; hit areas grow. ------ */
 
 @media (max-width: 47.99rem) {

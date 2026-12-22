@@ -66,7 +66,6 @@ export function AnalysisPage() {
           presets={presets}
           onChange={setPeriod}
           reset={{ preset: "this-month", label: t("thisMonth") }}
-          bare
         />
       }
     >

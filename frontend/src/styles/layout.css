@@ -167,13 +167,8 @@
   max-width: 100%;
 }
 
-.page-context .filter-period-navigation .filter-period-heading {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 /* ---- Page action: the primary command in the title row (PageAction). On a
-   phone it is a quiet 40px text button — icon plus a short label — ------- */
+   phone it is a compact outlined button — icon plus a short label — ------- */
 
 .page-actions .ui-btn {
   height: 40px;
@@ -184,7 +179,9 @@
 }
 
 .ui-btn.page-action.ui-btn-text {
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-2);
+  background: var(--color-selected);
+  border-color: var(--color-primary);
   color: var(--color-primary);
   font-weight: 600;
 }
@@ -290,7 +287,15 @@
   flex: none;
   min-width: 32px;
   min-height: 32px;
-  color: var(--color-text-secondary);
+  padding: 0;
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+.record-menu .ui-icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 3.25;
 }
 
 .record-menu.ui-btn::after {
@@ -299,9 +304,10 @@
   inset: -8px;
 }
 
-.record-menu.ui-btn:hover,
-.record-menu.ui-btn:focus-visible {
-  color: var(--color-text);
+.record-menu.ui-btn:is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) {
+  color: var(--color-primary);
+  background: var(--color-selected);
+  border-color: var(--color-primary);
 }
 
 /* In a section's title line the larger target would push the figure inward. */
@@ -958,10 +964,6 @@ a.list-row:hover {
 
   .page-context .filter-period-navigation {
     width: auto;
-  }
-
-  .page-context .filter-period-navigation .filter-period-heading {
-    flex: none;
   }
 
   .page-actions {

@@ -213,13 +213,6 @@
   text-overflow: ellipsis;
 }
 
-.segmented-control label[data-active="true"],
-.segmented-control .ui-segmented-thumb {
-  color: var(--color-text);
-  background: var(--color-surface);
-  box-shadow: 0 0 0 1px var(--color-border);
-}
-
 .segmented-control label[data-active="true"] {
   font-weight: 600;
 }

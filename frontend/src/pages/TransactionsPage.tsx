@@ -244,7 +244,6 @@ export function TransactionsPage() {
           presets={presets}
           onChange={applyPeriod}
           reset={{ preset: "this-month", label: t("thisMonth") }}
-          bare
         />
       }
     >
