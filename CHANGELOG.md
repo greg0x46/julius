@@ -11,6 +11,7 @@ the GitHub release notes. Newest release first.
 - **deps:** Bump pgx to 5.12.0 and sqlite to 1.61.1 ([#237](https://github.com/greg0x46/julius/pull/237))
 - **deps:** Bump @tanstack/react-query to 5.106.1 ([#238](https://github.com/greg0x46/julius/pull/238))
 - **deps:** Bump Go to 1.26.12 (standard library security fixes)
+- **networth:** Assign evening movements to the right day of the wealth history
 
 ## v0.20.3 — 2026-11-07
 
