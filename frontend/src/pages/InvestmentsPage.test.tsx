@@ -517,3 +517,66 @@ it("samples real closing dates with a fixed start, then switches metrics without
   expect(screen.getByRole("img",{name:"Evolução do saldo"})).toBeVisible();
   expect(queries.length).toBe(before);
 });
+
+it("bridges sampled dates without a full valuation and names the assets that had none", async () => {
+  const complete = { ...periodTotals, partial:false, positions_unavailable:0, positions_partial_start:0 };
+  vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params => {
+    const base = { from: params.from, to: params.to, group_by: params.groupBy };
+    const full = investmentPeriodFixture({ ...base, totals: complete });
+    if (params.to !== "2025-09-15") return full;
+    const [first, ...rest] = full.groups;
+    return { ...full, totals: { ...complete, partial:true, positions_unavailable:2 }, groups: [
+      { ...first, positions: [periodUnavailable, { ...periodUnavailable, id:"other" }] },
+      ...rest.map(group => ({ ...group, positions: [] })),
+    ] };
+  });
+  renderPage();
+  await screen.findByRole("region",{name:/Carteira em/});
+  await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
+  const chart = await screen.findByRole("img",{name:"Rendimento acumulado"});
+  expect(chart.querySelector("[data-bridge]")?.getAttribute("d")).toMatch(/^M[^M]+$/);
+  expect(screen.getByText(/O tracejado liga as datas conhecidas/)).toBeVisible();
+  expect(screen.getByText(`15/09/2025 · Sem valor: ${periodUnavailable.name} (2×)`)).toBeVisible();
+  expect(screen.queryByText(/Histórico insuficiente/)).toBeNull();
+  await userEvent.selectOptions(screen.getByLabelText("Consultar data do gráfico"), "15/09/2025");
+  expect(screen.getByText(`Sem valor: ${periodUnavailable.name} (2×)`, { selector: ".ui-chart-tooltip" })).toBeVisible();
+});
+
+it("reports a failed sample as not loaded instead of blaming an asset", async () => {
+  const complete = { ...periodTotals, partial:false, positions_unavailable:0, positions_partial_start:0 };
+  vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params => {
+    if (params.to === "2025-09-15") throw new Error("offline");
+    return investmentPeriodFixture({ from: params.from, to: params.to, group_by: params.groupBy, totals: complete });
+  });
+  renderPage();
+  await screen.findByRole("region",{name:/Carteira em/});
+  await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
+  await screen.findByRole("img",{name:"Rendimento acumulado"});
+  expect(screen.getByText("15/09/2025 · Não foi possível consultar esta data")).toBeVisible();
+  expect(screen.queryByText(/Sem valor/)).toBeNull();
+  await userEvent.selectOptions(screen.getByLabelText("Consultar data do gráfico"), "15/09/2025");
+  expect(screen.getByText("Não foi possível consultar esta data", { selector: ".ui-chart-tooltip" })).toBeVisible();
+});
+
+it.each([
+  { name: "leading dates are missing", missing: (to: string) => to < "2025-09-10", failed: false, insufficient: false },
+  { name: "every sampled date is missing", missing: (to: string) => to !== "2025-09-30", failed: false, insufficient: true },
+  { name: "every sampled request fails", missing: (to: string) => to !== "2025-09-30", failed: true, insufficient: false },
+])("does not mention a dashed line when $name", async ({ missing, failed, insufficient }) => {
+  const complete = { ...periodTotals, partial:false, positions_unavailable:0, positions_partial_start:0 };
+  vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params => {
+    const gap = missing(params.to);
+    if (gap && failed) throw new Error("offline");
+    return investmentPeriodFixture({
+      from: params.from, to: params.to, group_by: params.groupBy,
+      totals: gap ? { ...complete, partial:true, positions_unavailable:1 } : complete,
+    });
+  });
+  renderPage();
+  await screen.findByRole("region",{name:/Carteira em/});
+  await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
+  const chart = await screen.findByRole("img",{name:"Rendimento acumulado"});
+  expect(chart.querySelector("[data-bridge]")).toHaveAttribute("d","");
+  expect(screen.getByText("Datas sem ponto no gráfico:")).toBeVisible();
+  expect(screen.queryAllByText(/Histórico insuficiente/)).toHaveLength(insufficient ? 1 : 0);
+});

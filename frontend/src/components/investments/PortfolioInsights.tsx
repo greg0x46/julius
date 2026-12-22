@@ -205,6 +205,15 @@ export function Allocation({ data, open }: Omit<Props, "operations">) {
   );
 }
 
+/** Names of the positions a snapshot could not value, repeated names once with their count. */
+function unvaluedAssets(sample: InvestmentPeriod): string[] {
+  const counts = new Map<string, number>();
+  for (const { name, unavailable_reason } of sample.groups.flatMap((group) => group.positions)) {
+    if (unavailable_reason !== null) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].map(([name, count]) => (count > 1 ? `${name} (${count}×)` : name));
+}
+
 function Trend({ data }: { data: InvestmentPeriod }) {
   const { t, language, hidden } = useTranslation();
   const [metric, setMetric] = useState<"yield" | "end_value">("yield");
@@ -232,8 +241,16 @@ function Trend({ data }: { data: InvestmentPeriod }) {
       ? sample.totals[metric]
       : null,
   );
+  /** Why a date has no point; null when it has one. */
+  const missing = samples.map(({ data: sample }, i) => {
+    if (values[i] !== null) return null;
+    const assets = sample ? unvaluedAssets(sample) : [];
+    return assets.length > 0 ? t("noValueFor", { assets: assets.join(", ") }) : t("sampleUnavailable");
+  });
   dates.push(data.to);
   values.push(data.totals[metric]);
+  const known = values.flatMap((value, i) => (value === null ? [] : [i]));
+  const bridged = known.some((index, i) => i > 0 && index - known[i - 1] > 1);
   const title = t(metric === "yield" ? "gainTrend" : "balanceTrend");
   return (
     <Section title={title}>
@@ -254,22 +271,40 @@ function Trend({ data }: { data: InvestmentPeriod }) {
         <Skeleton active />
       ) : (
         <>
-          <p>{!count || values.includes(null) ? t("seriesGap") : t("sampledView")}</p>
+          {known.length >= 2 ? (
+            <p>{t("sampledView")}</p>
+          ) : (
+            !samples.some((sample) => sample.isError) && <p>{t("seriesGap")}</p>
+          )}
           {count > 0 && (
             <LinePlot
               dates={dates}
               height={245}
               label={title}
               formatDate={(date) => formatDayMonth(date, language)}
-              series={[{ key: metric, label: title, color: "var(--color-primary)", values }]}
+              series={[{ key: metric, label: title, color: "var(--color-primary)", values, bridgeGaps: true }]}
               tooltip={(i) =>
                 values[i] !== null ? (
                   <Money value={values[i]} tone={metric === "yield" ? "result" : "balance"} />
                 ) : (
-                  "—"
+                  missing[i]
                 )
               }
             />
+          )}
+          {missing.some((reason) => reason !== null) && (
+            <>
+              <p>{t(bridged ? "seriesBridged" : "seriesMissing")}</p>
+              <ul>
+                {missing.map((reason, i) =>
+                  reason !== null ? (
+                    <li key={dates[i]}>
+                      {formatDateOnly(dates[i], language)} · {reason}
+                    </li>
+                  ) : null,
+                )}
+              </ul>
+            </>
           )}
         </>
       )}

@@ -19,3 +19,10 @@ it("keeps unavailable observations as gaps and renders an empty series safely", 
   rerender(<LinePlot {...props} dates={[]} series={[]} />);
   expect(container.querySelector("svg")?.innerHTML).not.toMatch(/NaN|Infinity/);
 });
+it("bridges only the gaps between known observations when asked to", () => {
+  const {container}=render(<LinePlot label="Saldo" height={240} formatDate={(day)=>day} tooltip={()=>null} dates={["2026-10-20","2026-10-21","2026-10-22","2026-10-23","2026-10-24"]} series={[{key:"cash",label:"Saldo",color:"#123",bridgeGaps:true,values:[null,"1",null,"3","4"]}]} />);
+  const bridge=container.querySelector('[data-bridge="cash"]');
+  expect(bridge).toHaveAttribute("stroke-dasharray","4 4");
+  expect(bridge?.getAttribute("d")?.match(/M/g)).toHaveLength(1);
+  expect(container.querySelector('[data-series="cash"]')?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+});

@@ -11,6 +11,8 @@ export interface PlotSeries {
   color: string;
   dashed?: string;
   step?: boolean;
+  /** Joins the known points around a gap with a dashed line. */
+  bridgeGaps?: boolean;
   values: (string | null | undefined)[];
 }
 /** A named point on the curve: a dated event (`event`) or the first negative day (`negative`). */
@@ -99,6 +101,19 @@ export function LinePlot({
       })
       .join(" ");
   };
+  const bridgesFor = (line: PlotSeries) => {
+    let last = -1;
+    return line.values
+      .map((value, index) => {
+        if (value == null || !Number.isFinite(Number(value))) return "";
+        const from = last;
+        last = index;
+        return from >= 0 && index - from > 1
+          ? `M${x(from)},${y(Number(line.values[from]))}L${x(index)},${y(Number(value))}`
+          : "";
+      })
+      .join("");
+  };
   const tickEvery = Math.max(
     1,
     Math.ceil(dates.length / Math.max(2, Math.floor(width / 120))),
@@ -186,6 +201,17 @@ export function LinePlot({
               strokeWidth={2}
               strokeDasharray={line.dashed}
             />
+            {line.bridgeGaps && (
+              <path
+                data-bridge={line.key}
+                d={bridgesFor(line)}
+                fill="none"
+                stroke={line.color}
+                strokeWidth={2}
+                strokeDasharray="4 4"
+                opacity={0.6}
+              />
+            )}
             {line.values.map((value, index) =>
               value != null &&
               (dates.length === 1 ||

@@ -558,7 +558,10 @@ links still open `/investimentos/:id`.
 
 Performance reads up to eight additional period snapshots with the same
 opening date and different closing dates through the portfolio query cache.
-The plot uses `end_value` or cumulative `yield`. Missing samples leave gaps.
+The plot uses `end_value` or cumulative `yield`. A sample with
+any unavailable position, or whose request failed, has no point: a dashed line
+joins the known points around it. Each such date is listed with the assets that
+had no value, or as not loaded.
 An unbounded start or a single day has no series comparison. Partial history
 disables date comparisons. The change panel shows net contributions and
 yield as signed amounts. The rate comes from the server. The operations
