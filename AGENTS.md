@@ -118,15 +118,14 @@ name suffix in SQLite and Postgres. Legacy migrations are preserved in `archive/
 and never run by the application. See that folder's README. SQLite uses a single
 connection; Postgres pool is configurable via `JULIUS_DB_*`.
 
-Because every merge into `stage` is applied to the persistent dev database
-(never restored or refreshed automatically) and only later reaches production:
+Because a push to `main` is released and then runs on existing databases:
 - Migrations are forward-only. Never edit or renumber a migration that is
-  already on `stage` or `main`; add a new one.
+  already on `main`; add a new one.
 - Keep a migration safe to run once on data that already exists (backfill,
   defaults, no destructive change without a deliberate plan), and test it on
   both dialects when it applies to both.
 - Don't depend on production data or credentials existing in dev; use
-  synthetic data in tests and in the *How to validate in dev* steps.
+  synthetic data in tests and in validation steps.
 
 **Frontend**: React + TanStack Query, with local HTML/CSS/SVG components in
 `src/components/ui/` (no external UI or chart library). All HTTP goes through
@@ -140,75 +139,49 @@ real statements, balances, or Pluggy payloads.
 
 ## Git, releases, docs
 
-**Branches.** `stage` is the rolling integration branch; `main` is production.
-- Open every implementation PR **against `stage`** (agents included), from a
-  branch like `agent/<issue>-<slug>`. Don't open feature PRs against `main`.
-- The PR **title** must be a Conventional Commit (`feat:`, `fix:`, `perf:`,
-  `refactor:`, `docs:`, `!`/`BREAKING CHANGE` for breaking). PRs into `stage`
-  are **squashed**, one commit per PR whose subject ends in `(#PR)`; that
-  subject is what the changelog and the version are built from.
-- Fill in the PR template (`.github/pull_request_template.md`): Summary,
-  *How to validate in dev* (where, prerequisites/data, numbered steps, expected
-  result, limitations), Tests, Related issue. Use `Refs #N`, never `Closes #N`:
-  the issue is closed by the release PR. The owner checks the change in the dev
-  instance, which serves `stage`, using only those steps.
-- `git fetch` before pushing; other sessions may push too. Never push directly
-  to `main` or `stage`.
+**Branches.** `main` is the only long-lived branch. Push directly to it; a
+branch and PR against `main` are optional.
+- Commit subjects must be Conventional Commits (`feat:`, `fix:`, `perf:`,
+  `refactor:`, `docs:`, `!`/`BREAKING CHANGE` for breaking): the changelog and
+  the version are built from them. Squash PRs: the subject is the PR title,
+  or the commit's own subject if the PR has one commit. Fill in `.github/pull_request_template.md`.
+- Run the checks in [Commands](#commands) before pushing: CI on `main` runs
+  after the push. If it fails, nothing is released; fix it with another push.
+- `git pull --rebase` before pushing: CI and other sessions push to `main` too.
+  Never force-push or delete `main`.
 
-**Releases.** Only a push to `main` can publish; pushes and PRs on `stage`
-run the same CI but never release or tag. Promotion is automatic up to the
-release PR; only the owner merges it.
-- A release candidate is a frozen `release/vX.Y.Z` branch cut by automation
-  from one `stage` SHA whose Backend (Go) and Frontend (Node) checks passed. It
-  adds exactly one commit, `docs(changelog): vX.Y.Z`, and is promoted with a PR
-  `chore(release): vX.Y.Z` into `main` that lists the original PRs and carries
-  the `Closes #N` lines. Agents never merge it and never push to the branch.
-  Later `stage` commits wait for the next release. If `main` advances before it
-  is merged, the candidate is closed, its branch is archived as
-  `stale/release-vX.Y.Z-<sha7>` and a new one is cut.
-- The PR is merged by the owner with a **merge commit, never squash or
-  rebase** (squashing would erase the per-PR commits the version is computed
-  from). The ruleset on `main` allows only that method, requires the Backend
-  and Frontend checks to be up to date with `main`, and forbids force-push and
-  deletion. GitHub deletes `release/vX.Y.Z` when the PR is merged.
-- A release is *published* when CI on `main` creates the tag and the GitHub
-  release; it is *deployed* only when the environment that installs it says so.
-  Don't treat one as the other.
-- After publication, `main` is merged back into `stage` (merge commit
-  `chore(release): merge main into stage after vX.Y.Z`; never rebase or
-  force-push `stage`). No new candidate is cut while `main` has commits that
-  `stage` lacks.
+**Releases.** Every push to `main` whose Backend (Go) and Frontend (Node) checks
+pass runs the release job. If there is something to release, it commits
+`docs(changelog): vX.Y.Z`, builds, pushes that commit to `main`, then creates the
+tag and the GitHub release on it.
+- To ship several changes in one release, push them together.
+- If `main` moves while the job runs, that run publishes nothing; the run of the
+  newer push releases everything once its checks pass. If a job fails after
+  pushing the changelog, re-run it or push again. Don't re-run an old run while
+  a newer one is queued: it can cancel the newer one.
+- The build provenance names the tested commit, which is the parent of the tag's
+  commit when CI wrote the changelog; they differ only in `CHANGELOG.md`.
+- A release is *published* when CI creates the tag and the GitHub release; it is
+  *deployed* only when the environment that installs it says so.
 - `scripts/next-version.sh` is the only place that decides versions: `feat` →
   minor, `fix`/`perf` → patch, `!`/`BREAKING CHANGE` → major (minor on 0.x);
   everything else, and merge commits, release nothing. Preview with
   `scripts/next-version.sh` and `scripts/next-version.sh --notes`. A revert
   cancels the change it reverts when both are in the release; a revert it
   cannot interpret is listed under "Needs review" for a human.
-- `CHANGELOG.md` is the single changelog and is written **only when a release
-  is prepared**: `scripts/update-changelog.sh vX.Y.Z [--date YYYY-MM-DD]`
-  prepends one section (idempotent; fails if `vX.Y.Z` is not what
-  `next-version.sh` computes). Don't edit it in feature PRs and don't generate
-  a changelog elsewhere. On `main`, the release job publishes the version
-  `next-version.sh` computes with that version's committed `CHANGELOG.md`
-  section as the release notes, and **fails** if the section is missing or is
-  not the newest. If it fails, fix it with a `docs(changelog)` change to
-  `main` (run `scripts/update-changelog.sh` there); the next run publishes.
+- `CHANGELOG.md` is the single changelog. CI writes it
+  (`scripts/release-changelog.sh`, which calls `scripts/update-changelog.sh`);
+  don't add sections in feature commits and don't generate a changelog
+  elsewhere. The committed section is also the text of the GitHub release. CI
+  replaces unreleased sections that do not match `next-version.sh --notes`, so
+  edit a section by hand only after its release.
+- The release scripts need bash 4+ and GNU `date`; stock macOS has neither.
 - `scripts/changelog-section.sh vX.Y.Z` prints one section (what CI uses).
 
-**Dependabot.** Version updates target `stage` (`.github/dependabot.yml`):
-Go modules and npm production dependencies as `fix(deps)` (patch release),
-workflow actions as `build(ci)`, npm dev dependencies as `build(deps-dev)`
-(no release). *Security* updates are not redirected by `target-branch` and
-still open against `main`. Controlled procedure: prefer applying the same bump
-on `stage` (retarget the Dependabot PR to `stage`, or make an equivalent
-`fix(deps)` PR) and let it ship with the next promotion. Only for an urgent
-fix merge it into `main` directly (with a merge commit, the only method the
-ruleset allows, once its checks are up to date), then fix the release path:
-the `main` release job needs a `docs(changelog)` change on `main` (run
-`scripts/update-changelog.sh` there), and `main` must be merged into `stage`
-(no rebase, no force-push) before a new candidate can be cut. An open release
-PR becomes stale once `main` advances and is closed and re-cut by the
-promotion automation.
+**Dependabot.** PRs target `main` (`.github/dependabot.yml`): Go modules and npm
+production dependencies as `fix(deps)` (patch release), workflow actions as
+`build(ci)`, npm dev dependencies as `build(deps-dev)` (no release). Squash them
+once their checks pass.
 
 **Docs and hygiene.**
 - Write documentation in English only. Use direct, short sentences and
@@ -222,7 +195,7 @@ promotion automation.
   don't add placeholder pages.
 - Keep unfinished proposals in `docs/development/proposals/`, explicitly labeled.
 - Finishing a feature or behavior change: update the matching
-  `docs/development/contexts/<context>.md` in the same PR (and README
+  `docs/development/contexts/<context>.md` in the same change (and README
   "Features" if user-visible). Delete a design spec once it is implemented.
 - Never commit: `*.db*`, built binaries in the repo root, `.env.local`,
   `deploy.sh`, keys, real financial data, or host-specific details (domains,

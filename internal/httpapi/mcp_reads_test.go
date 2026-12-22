@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,6 +240,10 @@ func TestMCPEmptyAndInvalidReads(t *testing.T) {
 	args := map[string]any{"timezone": "UTC", "group_by": "none"}
 	compareFinancialMCP(t, session, "search_transactions", args, "POST", rest.URL+"/api/transactions/query", args)
 	compareFinancialMCP(t, session, "list_card_bills", map[string]any{"account_id": "missing"}, "GET", rest.URL+"/api/accounts/missing/bills", nil)
+	missing, _ := callFinancialMCP(t, session, "list_card_bills", map[string]any{"account_id": "missing"})
+	if len(missing.Content) != 1 || !strings.Contains(missing.Content[0].(*sdk.TextContent).Text, "account-not-found") {
+		t.Fatalf("error has no text fallback: %+v", missing.Content)
+	}
 	for _, tc := range []struct {
 		name string
 		args any

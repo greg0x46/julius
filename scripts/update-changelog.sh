@@ -6,8 +6,8 @@
 #   <scripts/next-version.sh --notes>
 #
 # to CHANGELOG.md, right above the newest existing version section (or above the
-# baseline note when there is none). Run it once, on the release branch, when
-# the release is prepared; nothing else writes the changelog.
+# baseline note when there is none). CI runs it through release-changelog.sh;
+# nothing else writes the changelog.
 #
 #   update-changelog.sh vX.Y.Z [--date YYYY-MM-DD]
 #

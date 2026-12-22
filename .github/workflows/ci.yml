@@ -1,20 +1,20 @@
 name: CI
 
-# `stage` is the integration branch: its pushes and PRs run the same checks as
-# `main`, but only a push to `main` can publish a release (see the release job).
+# Work is pushed straight to `main`. When the checks pass, the release job commits
+# the changelog to `main` and publishes; PRs run the checks only.
 on:
   push:
-    branches: [main, stage]
+    branches: [main]
   pull_request:
-    branches: [main, stage]
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  # Only superseded PR runs are cancelled: every push to main/stage must keep its
-  # own result, because that result is the evidence for that exact commit.
+  # A running push to main is never cancelled. GitHub keeps one pending run, so
+  # of several quick pushes only the newest waits; it covers the earlier ones.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -38,10 +38,10 @@ jobs:
       JULIUS_TEST_POSTGRES_DSN: postgres://julius_test:synthetic-test-password@127.0.0.1:5432/julius_test?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Install independent MCP test clients
@@ -70,7 +70,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -82,10 +82,10 @@ jobs:
       # build runs tsc -b (strict app/test and Vite config checks) before Vite.
       - run: npm run build
         env:
-          VITE_APP_VERSION: ${{ github.ref == 'refs/heads/stage' && 'stage' || 'dev' }}
+          VITE_APP_VERSION: dev
           VITE_APP_COMMIT: ${{ github.sha }}
       # Catches embed breakage on PRs instead of only in the release build.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Build with the embedded frontend
@@ -138,14 +138,26 @@ jobs:
             echo "No feat/fix/perf or breaking change since the last tag; skipping release."
           fi
 
-      # The notes are the committed CHANGELOG.md section of the version just
-      # computed; they are not regenerated here. Fails (before anything is built
-      # or published) when the changelog has no section for that version or its
-      # newest section is a different version.
-      - name: Release notes from CHANGELOG.md
+      # Commits the section on top of the tested commit; pushed only after the
+      # build succeeds. No commit output means a newer push to main supersedes
+      # this run, and every following step is skipped.
+      - name: Commit changelog
+        id: changelog
         if: steps.version.outputs.tag != ''
         env:
           TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          commit=$(scripts/release-changelog.sh commit "$TAG")
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      # The notes are the committed CHANGELOG.md section of that version.
+      - name: Release notes from CHANGELOG.md
+        if: steps.changelog.outputs.commit != ''
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          COMMIT: ${{ steps.changelog.outputs.commit }}
         run: |
           latest=$(scripts/changelog-section.sh --latest)
           if [ "$latest" != "$TAG" ]; then
@@ -153,24 +165,24 @@ jobs:
             exit 1
           fi
           scripts/changelog-section.sh "$TAG" > notes-body.md
-          { cat notes-body.md; printf '\n%s\n' "$GITHUB_SHA"; } > notes.md
+          { cat notes-body.md; printf '\n%s\n' "$COMMIT"; } > notes.md
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: steps.version.outputs.tag != ''
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.changelog.outputs.commit != ''
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.version.outputs.tag != ''
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changelog.outputs.commit != ''
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Build
-        if: steps.version.outputs.tag != ''
+        if: steps.changelog.outputs.commit != ''
         env:
           VITE_APP_VERSION: ${{ steps.version.outputs.tag }}
-          VITE_APP_COMMIT: ${{ github.sha }}
+          VITE_APP_COMMIT: ${{ steps.changelog.outputs.commit }}
         run: |
           ./build.sh
           mv julius julius-linux-amd64
@@ -178,21 +190,32 @@ jobs:
 
       - name: Attest provenance
         id: attest
-        if: steps.version.outputs.tag != ''
+        if: steps.changelog.outputs.commit != ''
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: julius-linux-amd64
 
+      # A push made with the built-in token does not start another CI run.
+      - name: Push changelog to main
+        id: push
+        if: steps.changelog.outputs.commit != ''
+        env:
+          COMMIT: ${{ steps.changelog.outputs.commit }}
+        run: |
+          result=$(scripts/release-changelog.sh push "$COMMIT")
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+
       - name: Publish release
-        if: steps.version.outputs.tag != ''
+        if: steps.push.outputs.result == 'pushed'
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
           TAG: ${{ steps.version.outputs.tag }}
+          COMMIT: ${{ steps.changelog.outputs.commit }}
         run: |
           cp "$BUNDLE_PATH" julius-linux-amd64.sigstore.json
           gh release create "$TAG" \
-            --target "$GITHUB_SHA" \
+            --target "$COMMIT" \
             --title "$TAG" \
             --notes-file notes.md \
             --latest \
