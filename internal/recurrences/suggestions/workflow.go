@@ -107,7 +107,7 @@ func ReviewCandidate(ctx context.Context, q recurrences.Querier, now time.Time, 
 	}
 	if write.AccountID != nil {
 		var n int
-		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM financial_accounts WHERE id = ?`, *write.AccountID).Scan(&n); err != nil {
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM financial_accounts WHERE id = ? AND deleted_at IS NULL`, *write.AccountID).Scan(&n); err != nil {
 			return Review{}, err
 		}
 		if n != 1 {

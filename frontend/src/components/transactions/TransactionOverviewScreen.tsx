@@ -208,7 +208,7 @@ export function TransactionOverviewScreen({
         <PanelNavRow label={t("technicalInformation")} onClick={() => navigate({ kind: "technical" })} />
       </PanelSection>
 
-      {item.origin === "manual" && split && (
+      {(item.origin === "manual" || item.source_provider === "file") && split && (
         <Alert
           type="warning"
           showIcon

@@ -219,7 +219,7 @@ func cashDeltasDescending(ctx context.Context, q Querier) ([]cashTransactionDelt
 		  AND (fa.origin = 'manual' OR fa.balance IS NOT NULL) AND (ft.origin = 'synced' OR (fa.origin = 'manual' AND ft.provider_status = 'POSTED'))
  UNION ALL SELECT aba.amount, aba.amount, fa.currency_code, fa.currency_code,
  aba.created_at, 'POSTED', CASE WHEN SUBSTR(CAST(aba.amount AS TEXT), 1, 1) = '-' THEN 'DEBIT' ELSE 'CREDIT' END
- FROM account_balance_adjustments aba JOIN financial_accounts fa ON fa.id = aba.account_id`)
+ FROM account_balance_adjustments aba JOIN financial_accounts fa ON fa.id = aba.account_id AND fa.deleted_at IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("query cash transactions: %w", err)
 	}
@@ -334,7 +334,7 @@ func earliestCashTransactionDay(ctx context.Context, q Querier, loc *time.Locati
 		WHERE (fa.account_type IS NULL OR fa.account_type != 'CREDIT')
 		  AND ft.occurred_at IS NOT NULL AND ft.deleted_at IS NULL AND (ft.origin = 'synced' OR (fa.origin = 'manual' AND ft.provider_status = 'POSTED'))
  UNION ALL SELECT aba.created_at FROM account_balance_adjustments aba
- JOIN financial_accounts fa ON fa.id = aba.account_id) history`).Scan(dbtypes.Time(&raw))
+ JOIN financial_accounts fa ON fa.id = aba.account_id AND fa.deleted_at IS NULL) history`).Scan(dbtypes.Time(&raw))
 	if err != nil || !raw.Valid {
 		return time.Time{}, false, err
 	}

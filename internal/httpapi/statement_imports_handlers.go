@@ -49,6 +49,8 @@ type statementConflict struct {
 	PaymentMethod string  `json:"payment_method"`
 	Balance       *string `json:"balance"`
 	Filename      string  `json:"filename,omitempty"`
+	// Deleted marks a movement the owner deleted; it still counts as known.
+	Deleted bool `json:"deleted"`
 }
 
 type importAccount struct {
@@ -128,7 +130,7 @@ func loadFileAccount(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id string) (string, error) {
 	var source string
-	err := q.QueryRowContext(ctx, `SELECT fa.source_id FROM financial_accounts fa JOIN data_sources ds ON ds.id=fa.source_id WHERE fa.id=? AND ds.provider='file' AND fa.currency_code='BRL'`, id).Scan(dbtypes.ID(&source))
+	err := q.QueryRowContext(ctx, `SELECT fa.source_id FROM financial_accounts fa JOIN data_sources ds ON ds.id=fa.source_id WHERE fa.id=? AND fa.deleted_at IS NULL AND ds.provider='file' AND fa.currency_code='BRL'`, id).Scan(dbtypes.ID(&source))
 	return source, err
 }
 func digest(parts ...string) string {
@@ -140,6 +142,9 @@ func digest(parts ...string) string {
 // The balance separates distinct movements; the preview still calls attention
 // to a possible correction of an earlier file.
 const warnBalanceDiffers = "saldo difere da importação anterior; revisão necessária"
+
+// warnDeleted explains a row skipped because the owner deleted its movement.
+const warnDeleted = "excluída anteriormente; não será importada de novo"
 
 func sameStatementBalance(stored, incoming string) bool {
 	a, aErr := decimal.NewFromString(stored)
@@ -216,7 +221,7 @@ func matchStatementTransaction(ctx context.Context, q interface {
 }, accountID string, incoming statementimport.Row, ordinal int) (*statementConflict, bool, error) {
 	in, amounts := db.InClause(amountSpellings(incoming.Amount))
 	args := append([]any{accountID, incoming.OccurredAt}, amounts...)
-	rows, err := q.QueryContext(ctx, `SELECT ft.id,ft.occurred_at,ft.description,ft.amount,ft.currency_code,COALESCE(ft.source_category,''),ft.balance_after,COALESCE(si.filename,'')
+	rows, err := q.QueryContext(ctx, `SELECT ft.id,ft.occurred_at,ft.description,ft.amount,ft.currency_code,COALESCE(ft.source_category,''),ft.balance_after,COALESCE(si.filename,''),ft.deleted_at IS NOT NULL
  FROM financial_transactions ft JOIN data_sources ds ON ds.id=ft.source_id
  LEFT JOIN raw_imports ri ON ri.id=ft.current_raw_import_id
  LEFT JOIN statement_imports si ON si.sync_run_id=ri.sync_run_id
@@ -231,7 +236,7 @@ func matchStatementTransaction(ctx context.Context, q interface {
 	for rows.Next() {
 		var match statementConflict
 		var balance sql.NullString
-		if err := rows.Scan(dbtypes.ID(&match.ID), dbtypes.Time(&match.OccurredAt), &match.Description, dbtypes.Decimal(&match.Amount), &match.Currency, &match.PaymentMethod, dbtypes.Decimal(&balance), &match.Filename); err != nil {
+		if err := rows.Scan(dbtypes.ID(&match.ID), dbtypes.Time(&match.OccurredAt), &match.Description, dbtypes.Decimal(&match.Amount), &match.Currency, &match.PaymentMethod, dbtypes.Decimal(&balance), &match.Filename, dbtypes.Bool(&match.Deleted)); err != nil {
 			return nil, false, err
 		}
 		if normalize(match.Description) != normalize(incoming.Description) || strings.ToLower(match.PaymentMethod) != strings.ToLower(incoming.PaymentMethod) {
@@ -245,7 +250,7 @@ func matchStatementTransaction(ctx context.Context, q interface {
 			if count == ordinal {
 				exact = &match
 			}
-		} else if different == nil {
+		} else if different == nil || (different.Deleted && !match.Deleted) {
 			different = &match
 		}
 	}
@@ -299,18 +304,21 @@ func classifyStatement(ctx context.Context, q interface {
 			if err != sql.ErrNoRows {
 				return err
 			}
+			// Deleted movements still match, so a deliberate deletion survives
+			// importing the same file again.
 			var oldBalance sql.NullString
+			var deleted bool
 			forcedID := digest("statement-v3", accountID, p.SHA256, fmt.Sprint(row.LineNumber))
-			err = q.QueryRowContext(ctx, `SELECT balance_after FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, forcedID).Scan(dbtypes.Decimal(&oldBalance))
+			err = q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, forcedID).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
 			if err == sql.ErrNoRows {
-				err = q.QueryRowContext(ctx, `SELECT balance_after FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, row.Identity).Scan(dbtypes.Decimal(&oldBalance))
+				err = q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, row.Identity).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
 			}
 			if err == sql.ErrNoRows {
 				// Statements imported before v2 used an identity without balance.
 				// Match those only when the balance agrees; otherwise keep the
 				// new movement and show the ambiguity in the preview.
 				legacyID := digest("statement-v1", accountID, base, fmt.Sprint(legacySeen[base]))
-				err = q.QueryRowContext(ctx, `SELECT balance_after FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, legacyID).Scan(dbtypes.Decimal(&oldBalance))
+				err = q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, legacyID).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
 			}
 			if err == nil && (!oldBalance.Valid || !sameStatementBalance(oldBalance.String, row.Balance)) {
 				row.Warnings = append(row.Warnings, warnBalanceDiffers)
@@ -318,6 +326,9 @@ func classifyStatement(ctx context.Context, q interface {
 			}
 			if err == nil {
 				row.Status = "duplicate"
+				if deleted {
+					row.Warnings = append(row.Warnings, warnDeleted)
+				}
 			} else if err != sql.ErrNoRows {
 				return err
 			}
@@ -337,6 +348,9 @@ func classifyStatement(ctx context.Context, q interface {
 					if exact {
 						row.Status = "duplicate"
 						row.Warnings = slices.DeleteFunc(row.Warnings, func(w string) bool { return w == warnBalanceDiffers })
+						if match.Deleted {
+							row.Warnings = append(row.Warnings, warnDeleted)
+						}
 						p.Counts.New--
 						p.Counts.Duplicate++
 						continue
@@ -443,7 +457,7 @@ func handleStatementPreview(conn *sql.DB) http.HandlerFunc {
 }
 func handleStatementAccounts(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := conn.QueryContext(r.Context(), `SELECT fa.id, COALESCE(fa.name,''), fa.currency_code FROM financial_accounts fa JOIN data_sources ds ON ds.id=fa.source_id WHERE ds.provider='file' AND fa.currency_code='BRL' ORDER BY fa.name,fa.id`)
+		rows, err := conn.QueryContext(r.Context(), `SELECT fa.id, COALESCE(fa.name,''), fa.currency_code FROM financial_accounts fa JOIN data_sources ds ON ds.id=fa.source_id WHERE ds.provider='file' AND fa.currency_code='BRL' AND fa.deleted_at IS NULL ORDER BY fa.name,fa.id`)
 		if err != nil {
 			writeProblem(w, 503, "accounts-unavailable", "Contas indisponíveis", "")
 			return
@@ -467,7 +481,7 @@ func handleStatementAccounts(conn *sql.DB) http.HandlerFunc {
 }
 func handleStatementHistory(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := conn.QueryContext(r.Context(), `SELECT si.sync_run_id,si.account_id,COALESCE(fa.name,''),si.filename,si.format,si.created_at,si.rows_total,sr.transactions_inserted,si.rows_duplicate,si.rows_invalid FROM statement_imports si JOIN sync_runs sr ON sr.id=si.sync_run_id JOIN financial_accounts fa ON fa.id=si.account_id ORDER BY si.created_at DESC LIMIT 100`)
+		rows, err := conn.QueryContext(r.Context(), `SELECT si.sync_run_id,si.account_id,COALESCE(fa.name,''),si.filename,si.format,si.created_at,si.rows_total,sr.transactions_inserted,si.rows_duplicate,si.rows_invalid FROM statement_imports si JOIN sync_runs sr ON sr.id=si.sync_run_id JOIN financial_accounts fa ON fa.id=si.account_id AND fa.deleted_at IS NULL ORDER BY si.created_at DESC LIMIT 100`)
 		if err != nil {
 			writeProblem(w, 503, "imports-unavailable", "Importações indisponíveis", "")
 			return
@@ -709,9 +723,11 @@ func latestStatementBalance(rows []statementimport.Row) (asOf, balance string) {
 // sql.Tx.QueryRowContext returns *sql.Row too; these wrappers keep the
 // preview and confirmation on the same database transaction.
 func loadFileAccountTx(ctx context.Context, tx *sql.Tx, id string) (string, error) {
-	var s string
-	err := tx.QueryRowContext(ctx, `SELECT fa.source_id FROM financial_accounts fa JOIN data_sources ds ON ds.id=fa.source_id WHERE fa.id=? AND ds.provider='file' AND fa.currency_code='BRL'`, id).Scan(dbtypes.ID(&s))
-	return s, err
+	// Hold the account so it cannot be deleted while rows are being inserted.
+	if _, err := tx.ExecContext(ctx, `UPDATE financial_accounts SET updated_at=updated_at WHERE id=?`, id); err != nil {
+		return "", err
+	}
+	return loadFileAccount(ctx, tx, id)
 }
 func makeStatementPreviewTx(ctx context.Context, tx *sql.Tx, data []byte, name, format, account string) (importPreview, error) {
 	p, e := statementimport.Parse(data, format)

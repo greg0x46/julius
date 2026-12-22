@@ -18,6 +18,9 @@ import (
 // matching row.
 var ErrNotFound = errors.New("recurring commitment not found")
 
+// ErrAccountNotFound rejects a commitment on a missing or deleted account.
+var ErrAccountNotFound = errors.New("account not found")
+
 // ErrLinkedToAutomationRule is returned by Delete when the scenario is still
 // targeted by an automation rule's reconcile action (ON DELETE RESTRICT on
 // automation_rule_actions.scenario_id).
@@ -153,6 +156,9 @@ func UpdateWithQuerier(ctx context.Context, q Querier, id string, write Write) (
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return RecurringCommitment{}, ErrNotFound
+	}
+	if err := requireAccount(ctx, q, c.AccountID); err != nil {
+		return RecurringCommitment{}, err
 	}
 	res, err = q.ExecContext(ctx, `
 		UPDATE scenario_recurring_schedules SET
@@ -373,7 +379,26 @@ func formatDatePtr(t *time.Time) any {
 	return formatDate(*t)
 }
 
+// requireAccount keeps a commitment off missing and deleted accounts. The
+// UPDATE takes the lock account deletion takes, so the two cannot interleave.
+func requireAccount(ctx context.Context, q Querier, accountID *string) error {
+	if accountID == nil {
+		return nil
+	}
+	res, err := q.ExecContext(ctx, `UPDATE financial_accounts SET updated_at = updated_at WHERE id = ? AND deleted_at IS NULL`, *accountID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return ErrAccountNotFound
+}
+
 func insertSchedule(ctx context.Context, q Querier, c RecurringCommitment) error {
+	if err := requireAccount(ctx, q, c.AccountID); err != nil {
+		return err
+	}
 	_, err := q.ExecContext(ctx, `
 		INSERT INTO scenario_recurring_schedules (
 			scenario_id, cashflow_kind, amount, category_id, account_id, cadence,

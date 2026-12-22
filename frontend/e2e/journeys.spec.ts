@@ -198,6 +198,43 @@ test("file-provider statement reimport keeps identities, decisions, balance and 
   expect(await read(page, "/api/accounts", parseAccountList)).toEqual([expect.objectContaining({ name: "Flash sintético", balance: "450.10" })]);
 });
 
+test("deleting a file transaction, then its account, clears the ledger and the balance", async ({ page }) => {
+  await login(page);
+  await createAccount(page, "Carteira", "100");
+  await page.goto("/contas-e-cartoes/importar");
+  await page.getByLabel("Nome da nova conta").fill("Flash sintético");
+  await page.getByLabel("Arquivo CSV").setInputFiles(csv);
+  const imported = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/statement-imports" && response.request().method() === "POST");
+  await page.getByRole("button", { name: "Importar 2 transações", exact: true }).click();
+  await successful(imported);
+  const removed = (method: string) => page.waitForResponse((response) => response.request().method() === method && /^\/api\/(accounts|transactions)\/[^/]+$/.test(new URL(response.url()).pathname));
+
+  await page.goto("/transacoes?period=all");
+  await page.getByRole("button", { name: /Almoço sintético/ }).first().click();
+  await page.getByRole("button", { name: "Mais ações", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Excluir transação", exact: true }).click();
+  let deletion = removed("DELETE");
+  await page.getByRole("button", { name: "Excluir", exact: true }).click();
+  await successful(deletion);
+  expect((await ledger(page)).items.map((item) => item.description)).toEqual(["Depósito sintético"]);
+
+  await page.goto("/contas-e-cartoes");
+  await page.getByRole("button", { name: /Flash sintético/ }).first().click();
+  await page.getByRole("button", { name: "Excluir conta", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Excluir conta?" });
+  await expect(dialog).toContainText("Flash sintético");
+  await expect(dialog).toContainText("1 transação sai da lista e dos totais.");
+  if (process.env.JULIUS_E2E_SHOTS) await page.screenshot({ path: `${process.env.JULIUS_E2E_SHOTS}/dialog.png` });
+  deletion = removed("DELETE");
+  await dialog.getByRole("button", { name: "Excluir conta", exact: true }).click();
+  await successful(deletion);
+  await expect(page).toHaveURL(/\/contas-e-cartoes$/);
+  await expect(page.getByText("Flash sintético")).toHaveCount(0);
+  if (process.env.JULIUS_E2E_SHOTS) await page.screenshot({ path: `${process.env.JULIUS_E2E_SHOTS}/after.png` });
+  expect((await ledger(page)).items).toEqual([]);
+  expect(await read(page, "/api/accounts", parseAccountList)).toEqual([expect.objectContaining({ name: "Carteira", balance: "100" })]);
+});
+
 async function investmentOperation(page: Page, kind: string, amount: string) {
   await page.goto("/investimentos");
   await page.getByRole("button", { name: "Adicionar", exact: true }).click();

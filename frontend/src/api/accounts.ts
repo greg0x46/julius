@@ -5,11 +5,13 @@ import {
   parseAccount,
   parseAccountBillList,
   parseAccountCardList,
+  parseAccountDeletion,
   parseAccountList,
   parseProblem,
   type Account,
   type AccountBill,
   type AccountCard,
+  type AccountDeletion,
   type Problem,
 } from "./contracts";
 import { ApiError, isAbortError } from "./problems";
@@ -47,6 +49,8 @@ async function send<T>(
       problem,
     );
   }
+
+  if (expectedStatus === 204) return parser(undefined);
 
   if (contentType !== "application/json") {
     throw new ApiError("response", defaultMessage());
@@ -122,6 +126,14 @@ export function adjustManualAccount(accountId: string, amount: string, descripti
     headers: { Accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify({ amount, description }),
   }, 200, parseAccount);
+}
+
+export function getAccountDeletion(accountId: string): Promise<AccountDeletion> {
+  return send(`/api/accounts/${encodeURIComponent(accountId)}/deletion`, get, 200, parseAccountDeletion);
+}
+
+export function deleteAccount(accountId: string): Promise<void> {
+  return send(`/api/accounts/${encodeURIComponent(accountId)}`, { method: "DELETE", headers: { Accept: "application/json" } }, 204, () => undefined);
 }
 
 export interface AccountCurrency {

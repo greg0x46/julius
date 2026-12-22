@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   discardAfterTimezoneChange,
   invalidateAfterAccountClosingDayChange,
+  invalidateAfterAccountDeletion,
   invalidateAfterAutomationRuleChange,
   invalidateAfterGoalChange,
   invalidateAfterInvestmentAssetChange,
@@ -254,6 +255,15 @@ describe("invalidation policies", () => {
       ["timeline-data-range"],
       ["netWorth"],
     ]);
+  });
+
+  it("account deletion refreshes everything its movements and imports fed", async () => {
+    const { client, invalidateQueries } = spyClient();
+    await invalidateAfterAccountDeletion(client);
+    expect(keysOf(invalidateQueries)).toEqual(expect.arrayContaining([
+      ["accounts"], ["transactions"], ["timeline"], ["netWorth"], ["payables"], ["transaction-transfer"],
+      ["recurringCommitments"], ["statement-imports"], ["automationRuleConditionOptions"], ["scenarios"], ["goals"],
+    ]));
   });
 
   it("inclusion marks transactions, timeline and transfers stale without refetching", async () => {

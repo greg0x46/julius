@@ -92,7 +92,7 @@ func previewMCPPlanningWrite(ctx context.Context, q transactions.Querier, p MCPW
 			}
 			if req.AccountID != nil {
 				var id string
-				if err := q.QueryRowContext(ctx, `SELECT id FROM financial_accounts WHERE id=? AND archived_at IS NULL`, *req.AccountID).Scan(dbtypes.ID(&id)); err != nil {
+				if err := q.QueryRowContext(ctx, `SELECT id FROM financial_accounts WHERE id=? AND archived_at IS NULL AND deleted_at IS NULL`, *req.AccountID).Scan(dbtypes.ID(&id)); err != nil {
 					return p, err
 				}
 				if err := add(map[string]string{"account_id": id}); err != nil {

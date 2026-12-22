@@ -21,6 +21,8 @@ export interface Account {
   opening_balance: string | null;
   archived_at: string | null;
   has_movements: boolean;
+  /** Manual and file accounts; an automatic connection would bring its own back. */
+  deletable: boolean;
   external_id: string | null;
   source_display_name: string | null;
   institution: string | null;
@@ -53,6 +55,7 @@ const accountKeys = [
   "opening_balance",
   "archived_at",
   "has_movements",
+  "deletable",
   "external_id",
   "source_display_name",
   "institution",
@@ -81,6 +84,7 @@ export function parseAccount(value: unknown): Account {
     !isUuid(item.id) ||
     !["manual", "synced"].includes(item.origin as string) ||
     typeof item.has_movements !== "boolean" ||
+    typeof item.deletable !== "boolean" ||
     !(item.origin === "manual" ? item.external_id === null : typeof item.external_id === "string" && item.external_id !== "") ||
     !(item.account_type === null || accountTypes.includes(item.account_type as AccountType)) ||
     !isClosingDay(item.closing_day) ||
@@ -95,6 +99,7 @@ export function parseAccount(value: unknown): Account {
     opening_balance: nullableDecimal(item.opening_balance),
     archived_at: nullableDate(item.archived_at),
     has_movements: item.has_movements as boolean,
+    deletable: item.deletable as boolean,
     external_id: nullableText(item.external_id),
     source_display_name: nullableText(item.source_display_name),
     institution: nullableText(item.institution),
@@ -122,6 +127,55 @@ export function parseAccountList(value: unknown): Account[] {
     throw new TypeError("Lista de contas inválida.");
   }
   return value.map(parseAccount);
+}
+
+const deletionBlockerKinds = ["investment_link", "investment_account", "recurring_commitment"] as const;
+
+/** A record the owner must change before the account can be deleted. */
+export interface AccountDeletionBlocker {
+  kind: (typeof deletionBlockerKinds)[number];
+  id: string;
+  name: string;
+  occurred_at: string | null;
+}
+
+/** What deleting an account removes, read before asking for confirmation. */
+export interface AccountDeletion {
+  name: string;
+  transactions: number;
+  adjustments: number;
+  transfers: number;
+  payable_links: number;
+  reconciliations: number;
+  blockers: AccountDeletionBlocker[];
+}
+
+export function parseAccountDeletion(value: unknown): AccountDeletion {
+  const message = "Exclusão de conta inválida.";
+  const counts = ["transactions", "adjustments", "transfers", "payable_links", "reconciliations"] as const;
+  const item = requiredRecord(value, ["name", ...counts, "blockers"], message);
+  if (typeof item.name !== "string" || !counts.every((key) => isCount(item[key])) || !Array.isArray(item.blockers)) {
+    throw new TypeError(message);
+  }
+  return {
+    ...(item as unknown as AccountDeletion),
+    blockers: item.blockers.map((entry) => {
+      const blocker = requiredRecord(entry, ["kind", "id", "name", "occurred_at"], message);
+      if (
+        !deletionBlockerKinds.includes(blocker.kind as AccountDeletionBlocker["kind"]) ||
+        typeof blocker.id !== "string" ||
+        typeof blocker.name !== "string"
+      ) {
+        throw new TypeError(message);
+      }
+      return {
+        kind: blocker.kind as AccountDeletionBlocker["kind"],
+        id: blocker.id,
+        name: blocker.name,
+        occurred_at: nullableDate(blocker.occurred_at),
+      };
+    }),
+  };
 }
 
 /** One physical card spending against a credit account. */

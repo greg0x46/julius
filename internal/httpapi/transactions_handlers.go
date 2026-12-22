@@ -912,7 +912,7 @@ func handleUpdateManualTransaction(svc *ledger.Service) http.HandlerFunc {
 	}
 }
 
-// handleDeleteManualTransaction removes a lançamento manual entirely —
+// handleDeleteManualTransaction removes a manual or file-imported lançamento —
 // unlike a synced row, there is no upstream fetch for the ledger to
 // preserve, so deleting means the row is gone, not ignored.
 func handleDeleteManualTransaction(svc *ledger.Service) http.HandlerFunc {
@@ -921,7 +921,7 @@ func handleDeleteManualTransaction(svc *ledger.Service) http.HandlerFunc {
 		if err != nil {
 			writeManualTransactionError(w, err, false,
 				"Desfaça os vínculos de investimento antes de excluir o lançamento.",
-				"Só lançamentos manuais podem ser excluídos.")
+				"Só lançamentos manuais ou importados de arquivo podem ser excluídos. Para tirar dos totais um lançamento de conexão automática, ignore-o.")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

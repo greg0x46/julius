@@ -123,7 +123,7 @@ func PreviewMCPWrite(ctx context.Context, q transactions.Querier, in MCPWriteReq
 		}
 		var account string
 		var accountName, currency sql.NullString
-		if err := q.QueryRowContext(ctx, `SELECT id,name,currency_code FROM financial_accounts WHERE id=? AND archived_at IS NULL`, req.AccountID).Scan(dbtypes.ID(&account), &accountName, &currency); err != nil {
+		if err := q.QueryRowContext(ctx, `SELECT id,name,currency_code FROM financial_accounts WHERE id=? AND archived_at IS NULL AND deleted_at IS NULL`, req.AccountID).Scan(dbtypes.ID(&account), &accountName, &currency); err != nil {
 			return p, err
 		}
 		_ = add(map[string]any{"account_id": account, "account_name": accountName.String, "currency_code": currency.String})

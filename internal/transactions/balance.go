@@ -52,7 +52,7 @@ func CashOnHandByCurrency(ctx context.Context, q Querier, accountIDs []string) (
 	// IN (...)` binds as `... IS NULL OR (... AND id IN (...))`, letting
 	// every untyped account escape the accountIDs filter.
 	query := `SELECT id, currency_code FROM financial_accounts
-	          WHERE (balance IS NOT NULL OR origin = 'manual') AND (account_type IS NULL OR account_type != 'CREDIT')`
+	          WHERE deleted_at IS NULL AND (balance IS NOT NULL OR origin = 'manual') AND (account_type IS NULL OR account_type != 'CREDIT')`
 	in, args := db.InClause(accountIDs)
 	if in != "" {
 		query += ` AND id IN (` + in + `)`

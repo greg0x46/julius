@@ -54,7 +54,7 @@ func AccountBalance(ctx context.Context, q Querier, id string) (*string, error) 
 
 // LockAccount serializes account changes with manual transaction writes.
 func LockAccount(ctx context.Context, q Querier, id string) error {
-	result, err := q.ExecContext(ctx, `UPDATE financial_accounts SET updated_at = updated_at WHERE id = ? AND archived_at IS NULL`, id)
+	result, err := q.ExecContext(ctx, `UPDATE financial_accounts SET updated_at = updated_at WHERE id = ? AND archived_at IS NULL AND deleted_at IS NULL`, id)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func LockAccount(ctx context.Context, q Querier, id string) error {
 	}
 	if n == 0 {
 		var exists bool
-		if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM financial_accounts WHERE id = ?)`, id).Scan(dbtypes.Bool(&exists)); err != nil {
+		if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM financial_accounts WHERE id = ? AND deleted_at IS NULL)`, id).Scan(dbtypes.Bool(&exists)); err != nil {
 			return err
 		}
 		if exists {

@@ -63,6 +63,24 @@ including after a movement is deleted. Archive an unused manual account to
 prevent new entries; its balance and history remain. It can be reactivated.
 Manual bank accounts do not create credit cards.
 
+## Delete an account
+
+You can delete manual accounts and accounts created by importing a file.
+Accounts from an automatic connection cannot be deleted. To keep the history,
+archive a manual account instead.
+
+1. Open the account in Accounts and cards and choose **Delete account**.
+2. If Julius lists links to undo, follow each one: undo investment links, unlink
+   the investment account that uses this balance, and move recurring commitments
+   to another account. Then try again.
+3. Review what goes and confirm.
+
+The account, its transactions and its balance leave every list and total,
+including past days of your net worth. Transfers to other accounts are unlinked;
+the movement in the other account stays, so review its category. Payments linked
+to payables are unlinked. Categories you chose still teach future transactions.
+This cannot be undone.
+
 ## Review a credit card
 
 Open a card from Accounts and cards to inspect its transactions, bills,

@@ -129,17 +129,21 @@ function TransactionStack({
   }, [open, reset]);
   const isManual = item.origin === "manual";
 
+  const isFile = item.source_provider === "file";
+
   const menu =
-    isManual && current.kind === "overview" ? (
+    (isManual || isFile) && current.kind === "overview" ? (
       <RecordMenu
         label={t("moreActions")}
         items={[
-          {
-            key: "edit",
-            label: t("editTransaction"),
-            disabled: !onSaveManual,
-            onClick: () => stack.push({ kind: "edit-manual" }),
-          },
+          ...(isManual
+            ? [{
+                key: "edit",
+                label: t("editTransaction"),
+                disabled: !onSaveManual,
+                onClick: () => stack.push({ kind: "edit-manual" }),
+              }]
+            : []),
           {
             key: "delete",
             label: t("deleteTransaction"),
@@ -148,7 +152,7 @@ function TransactionStack({
             onClick: () =>
               confirm({
                 title: t("deleteTransaction"),
-                description: t("irreversibleAction"),
+                description: t(isFile ? "deleteFileTransactionHint" : "irreversibleAction"),
                 onConfirm: () => onDeleteManual?.(item.id),
               }),
           },

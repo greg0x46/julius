@@ -211,8 +211,9 @@ once their checks pass.
   credit-card bills count them. Manual bank accounts derive native balance from
   opening balance + posted undeleted movements + explicit adjustment deltas.
   BRL cash aggregates exclude foreign currencies without rates.
-- Manual transactions are soft-deleted (`deleted_at`); category/inclusion event
-  tables are append-only with `ON DELETE RESTRICT`.
+- Manual and file transactions and accounts are soft-deleted (`deleted_at`): any
+  new query on `financial_accounts` or `financial_transactions` must filter it.
+  Category/inclusion event tables are append-only with `ON DELETE RESTRICT`.
 - Flash reports no benefit balance: its driver adds up the whole statement. A null
   balance is unknown, never zero.
 - Sync runs are claimed atomically with a heartbeat lease, so several instances

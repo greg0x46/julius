@@ -224,6 +224,18 @@ export const invalidateAfterManualAccountChange = (client: Client) =>
     roots.netWorth,
   ]);
 
+/** A deleted account takes its movements, their links and its imports with it. */
+export const invalidateAfterAccountDeletion = (client: Client) =>
+  Promise.all([
+    invalidateAfterTransactionChange(client),
+    invalidateAll(client, [
+      roots.statementImports,
+      roots.automationRuleConditionOptions,
+      roots.scenarios,
+      roots.goals,
+    ]),
+  ]);
+
 /** Marks every transactions query stale without refetching it. */
 export const markTransactionsStale = (client: Client) =>
   client.invalidateQueries({ queryKey: roots.transactions, refetchType: "none" });

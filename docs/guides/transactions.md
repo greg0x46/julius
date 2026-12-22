@@ -23,8 +23,13 @@ provider's individual rows, not a new schedule Julius creates from one purchase.
    first if needed.
 2. Enter the description, date, direction and amount in the account's currency;
    optionally select a category. Save and review the row.
-3. Use the row's edit/delete actions to correct a manual entry. Imported
-   transactions cannot be edited or deleted through these actions.
+3. Use the row's edit/delete actions to correct a manual entry.
+
+Transactions imported from a file can be deleted, not edited. Importing the same
+file again does not bring them back, and the account balance stays as the
+statement reported it. To keep a real movement out of totals, ignore it instead.
+Transactions from an automatic connection cannot be edited or deleted. To remove
+everything at once, [delete the account](accounts.md#delete-an-account).
 
 On a manual bank account, posted movements change its derived balance. On a
 connected account they do not change its provider balance. Manual credit-card

@@ -13,8 +13,10 @@ handlers.
 
 Besides Pluggy-synced transactions, an entry can be created by hand
 (`origin='manual'`) in an account that already exists — same entity, same
-categorization/inclusion/automation rules, just another way in. Editing and
-deleting apply only to manual entries; a synced one never changes here.
+categorization/inclusion/automation rules, just another way in. Editing applies
+only to manual entries. Deleting applies to manual and file-imported ones
+(`transactions.Deletable`); an entry from an automatic connection never changes
+here, because its next sync would bring it back.
 Synced account balances still come only from the provider. Manual bank accounts derive their native balance from opening balance, posted movements
 and explicit adjustments (see Notes).
 
@@ -42,9 +44,9 @@ area. Translation coverage remains incomplete; see the [frontend reference](../f
   paths; sync-specific columns (`source_id`, `external_id`,
   `current_raw_import_id`, `normalized_hash`) are `NULL` on a manual row — there
   is no fake `data_sources`/`raw_import` behind it. `deleted_at` is the
-  soft-delete of a manual entry: `transaction_category_events`/
+  soft-delete of a manual or file entry: `transaction_category_events`/
   `transaction_inclusion_events` are append-only with `ON DELETE RESTRICT` to
-  `financial_transactions`, so an already categorized or ignored manual row
+  `financial_transactions`, so an already categorized or ignored row
   cannot be truly deleted — `DeleteManual` sets `deleted_at` instead (sync does
   the same to a pending synced row the provider withdrew, see the Open Finance
   sync reference), and
@@ -210,8 +212,9 @@ the posted one, so the movement still counts once
   offers only inflows and outflows. Any other value is 400
   (`invalid-classification`). `filters.origin` accepts `manual`, `synced`.
 - Manual entry: `POST /api/transactions` (create), `PUT /api/transactions/{id}`
-  (edit), `DELETE /api/transactions/{id}` (delete) — all three accept only a
-  transaction with `origin='manual'` (409 otherwise). The flow lives in
+  (edit), `DELETE /api/transactions/{id}` (delete). Editing accepts only
+  `origin='manual'` and deleting also accepts file-imported rows (409
+  otherwise). The flow lives in
   `ledger.Service` (`internal/ledger`); handlers only parse the request and map
   domain errors to Problem. Creation applies the learned category and runs
   automation (`automation.ApplyToNewTransactionWithQuerier`) as a sync would,
@@ -257,6 +260,23 @@ the posted one, so the movement still counts once
   (`TestManualAccountOpeningBalanceUsesDecimalEquality`).
   Archived accounts retain balances/history and reject creation/update of
   transactions targeting them (409), and new adjustments (409).
+- Account deletion: `DELETE /api/accounts/{id}` (204) for manual and file
+  accounts (`deletable` in the account DTO); 409 `account-not-deletable` for an
+  automatic connection. `GET /api/accounts/{id}/deletion` returns what would go:
+  counts of transactions, adjustments and undone links, plus `blockers`.
+  - `transactions.DeleteAccount` stamps the account and its live transactions
+    with the same `deleted_at`, in one database transaction. Rows, imports and
+    decision events stay in the database, but every reader filters them out, so
+    past days of wealth change too. There is no restore.
+  - Links follow the single-entry deletion rules: transfers are undone (the other
+    leg stays and follows its own category again), payable links and occurrence
+    decisions are removed.
+  - Investment reconciliations, an investment account using this balance and
+    recurring commitments on the account block the deletion: 409
+    `account-deletion-blocked`, whose detail names them. Undo or move them first.
+  - Categories taught on the account keep teaching; see
+    [Categories](categories.md).
+  - A new reader of `financial_accounts` must filter `deleted_at IS NULL`.
 - Investments: `GET /api/investments[/{id}][/transactions]`.
 
 ## Frontend
@@ -267,13 +287,16 @@ the posted one, so the movement still counts once
   the desktop toolbar. On phones the shortcuts use a separate row.
 - Main ledger: filters, grouping, totals, category/inclusion
   edit drawer, "Novo lançamento manual" button and — for a manual entry — a
-  "Manual" tag in the list and drawer, with Editar/Excluir actions.
+  "Manual" tag in the list and drawer, with Editar/Excluir actions. A
+  file-imported entry has only Excluir.
   `ManualTransactionForm` serves create and edit. Debounced description edits,
   including clearing the search, survive unrelated filter shortcuts; removing
   the description chip discards its pending edit.
 - `/contas-e-cartoes` + `/contas-e-cartoes/:id` — native balance rows,
   "Nova conta" drawer (name, currency, opening balance), and manual-only edit,
-  signed balance-adjustment, archive/reactivate actions on detail. The detail
+  signed balance-adjustment, archive/reactivate actions on detail. Manual and
+  file accounts also have "Excluir conta" (`DeleteAccountAction`): it lists the
+  effects before confirming, or links to each blocker. The detail
   displays opening balance and locks its currency/initial fields after activity.
   Drawers fill compact screens. Manual transaction amount labels follow the
   selected account currency; archived accounts leave the account selector.

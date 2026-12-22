@@ -398,6 +398,7 @@ not be assumed to enforce NOT NULL just because Postgres does.
 | `origin` | TEXT / NN | text / NN | enum |
 | `opening_balance` | TEXT / NULL | text / NULL | money |
 | `archived_at` | TEXT / NULL | text / NULL | instant |
+| `deleted_at` | TEXT / NULL | timestamptz / NULL | instant |
 
 ### `financial_bills`
 

@@ -85,7 +85,7 @@ func handleWriteManualAccount(conn *sql.DB, create bool) http.HandlerFunc {
 		if create {
 			w.Header().Set("Location", "/api/accounts/"+id)
 		}
-		row := conn.QueryRowContext(r.Context(), `SELECT `+accountSelectColumns+accountSelectFrom+` WHERE fa.id = ?`, id)
+		row := conn.QueryRowContext(r.Context(), `SELECT `+accountSelectColumns+accountSelectFrom+` AND fa.id = ?`, id)
 		d, err := scanAccount(row)
 		if err != nil {
 			accountsUnavailableProblem(w)

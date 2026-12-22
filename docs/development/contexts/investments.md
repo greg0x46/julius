@@ -144,8 +144,9 @@ income or realized gain: they are excluded from `ManualReportingEntries`,
 totals, although they change wealth. Reconciled contributions and
 withdrawals preserve wealth; a fee reduces wealth by exactly its amount.
 
-Editing or deleting a reconciled manual bank entry requires undoing the links
-first. Ignoring a reconciled entry undoes its links (the operation is reported
+Editing or deleting a reconciled manual or file bank entry requires undoing the
+links first; so does [deleting its account](transactions.md), which an investment
+account linked to it also blocks. Ignoring a reconciled entry undoes its links (the operation is reported
 on its own again), and an ignored entry cannot be reconciled. Reconciliation
 does not change imported balances. Manual bank entries keep the rule of not
 modifying the bank-reported balance.

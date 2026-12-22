@@ -14,7 +14,7 @@ import (
 func anchoredManualCash(ctx context.Context, q Querier, params BuildParams) ([]Entry, error) {
 	query := `SELECT aba.id, aba.account_id, aba.amount, aba.created_at, 'adjustment'
  FROM account_balance_adjustments aba JOIN financial_accounts fa ON fa.id = aba.account_id
- WHERE fa.origin = 'manual' AND fa.currency_code = 'BRL'
+ WHERE fa.origin = 'manual' AND fa.currency_code = 'BRL' AND fa.deleted_at IS NULL
  UNION ALL SELECT ft.id, ft.account_id, ft.amount_in_account_currency, ft.occurred_at, 'transaction'
  FROM financial_transactions ft JOIN financial_accounts fa ON fa.id = ft.account_id
  WHERE fa.origin = 'manual' AND fa.currency_code = 'BRL'

@@ -24,11 +24,13 @@ import (
 // individual card numbers live only in transaction metadata and are served
 // separately by handleListAccountCards.
 type accountDTO struct {
-	ID                string  `json:"id"`
-	Origin            string  `json:"origin"`
-	OpeningBalance    *string `json:"opening_balance"`
-	ArchivedAt        *string `json:"archived_at"`
-	HasMovements      bool    `json:"has_movements"`
+	ID             string  `json:"id"`
+	Origin         string  `json:"origin"`
+	OpeningBalance *string `json:"opening_balance"`
+	ArchivedAt     *string `json:"archived_at"`
+	HasMovements   bool    `json:"has_movements"`
+	// Deletable is false for accounts an automatic connection would bring back.
+	Deletable         bool    `json:"deletable"`
 	ExternalID        *string `json:"external_id"`
 	SourceDisplayName *string `json:"source_display_name"`
 	Institution       *string `json:"institution"`
@@ -70,13 +72,15 @@ const accountSelectColumns = `
 	fa.account_type, fa.account_subtype, fa.balance, fa.credit_limit,
 	fa.available_credit_limit, fa.currency_code, fa.balance_close_date,
 	fa.balance_due_date, fa.manual_closing_day, fa.provider_updated_at, fa.updated_at,
-	NULLIF(ds.label, ''), fa.origin, fa.opening_balance, fa.archived_at,
+	NULLIF(ds.label, ''), fa.origin, ds.provider, fa.opening_balance, fa.archived_at,
  EXISTS(SELECT 1 FROM financial_transactions ft WHERE ft.account_id = fa.id) OR
  EXISTS(SELECT 1 FROM account_balance_adjustments aba WHERE aba.account_id = fa.id)`
 
+// accountSelectFrom ends in a WHERE; callers extend it with AND.
 const accountSelectFrom = `
 	FROM financial_accounts fa
-	LEFT JOIN data_sources ds ON ds.id = fa.source_id`
+	LEFT JOIN data_sources ds ON ds.id = fa.source_id
+	WHERE fa.deleted_at IS NULL`
 
 func accountsUnavailableProblem(w http.ResponseWriter) {
 	writeProblem(w, 503, "accounts-unavailable", "Contas temporariamente indisponíveis", "Tente novamente em instantes.")
@@ -93,11 +97,12 @@ func scanAccount(row interface{ Scan(...any) error }) (accountDTO, error) {
 		providerUpdRaw sql.NullString
 		updatedRaw     sql.NullString
 		connectionLbl  sql.NullString
+		provider       sql.NullString
 	)
 	if err := row.Scan(dbtypes.ID(&d.ID), dbtypes.ID(&d.ExternalID), &d.SourceDisplayName, &d.Institution, &d.Name, &d.Number,
 		&d.AccountType, &d.AccountSubtype, dbtypes.Decimal(&d.Balance), dbtypes.Decimal(&d.CreditLimit),
 		dbtypes.Decimal(&d.AvailableCreditLimit), &d.CurrencyCode, dbtypes.Date(&d.BalanceCloseDate),
-		dbtypes.Date(&d.BalanceDueDate), &manualClosing, dbtypes.Time(&providerUpdRaw), dbtypes.Time(&updatedRaw), &connectionLbl, &d.Origin, dbtypes.Decimal(&d.OpeningBalance), dbtypes.Time(&d.ArchivedAt), dbtypes.Bool(&d.HasMovements)); err != nil {
+		dbtypes.Date(&d.BalanceDueDate), &manualClosing, dbtypes.Time(&providerUpdRaw), dbtypes.Time(&updatedRaw), &connectionLbl, &d.Origin, &provider, dbtypes.Decimal(&d.OpeningBalance), dbtypes.Time(&d.ArchivedAt), dbtypes.Bool(&d.HasMovements)); err != nil {
 		return accountDTO{}, err
 	}
 	if manualClosing.Valid {
@@ -107,6 +112,7 @@ func scanAccount(row interface{ Scan(...any) error }) (accountDTO, error) {
 	if connectionLbl.Valid {
 		d.connectionLabel = &connectionLbl.String
 	}
+	d.Deletable = transactions.Deletable(d.Origin, provider.String)
 	applyInstitutionName(&d)
 	var err error
 	if d.ProviderUpdatedAt, err = dbtypes.ParseNullTime(providerUpdRaw); err != nil {
@@ -314,7 +320,7 @@ func handleGetAccount(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		row := conn.QueryRowContext(r.Context(), `
 			SELECT `+accountSelectColumns+accountSelectFrom+`
-			WHERE fa.id = ?`, r.PathValue("id"))
+			AND fa.id = ?`, r.PathValue("id"))
 		d, err := scanAccount(row)
 		if err == sql.ErrNoRows {
 			accountNotFoundProblem(w)
@@ -358,7 +364,7 @@ func handleSetAccountClosingDay(conn *sql.DB) http.HandlerFunc {
 
 		var accountType sql.NullString
 		err := conn.QueryRowContext(r.Context(),
-			`SELECT account_type FROM financial_accounts WHERE id = ?`, accountID).Scan(&accountType)
+			`SELECT account_type FROM financial_accounts WHERE id = ? AND deleted_at IS NULL`, accountID).Scan(&accountType)
 		if err == sql.ErrNoRows {
 			accountNotFoundProblem(w)
 			return
@@ -381,7 +387,7 @@ func handleSetAccountClosingDay(conn *sql.DB) http.HandlerFunc {
 
 		row := conn.QueryRowContext(r.Context(), `
 			SELECT `+accountSelectColumns+accountSelectFrom+`
-			WHERE fa.id = ?`, accountID)
+			AND fa.id = ?`, accountID)
 		d, err := scanAccount(row)
 		if err != nil {
 			accountsUnavailableProblem(w)
@@ -407,7 +413,7 @@ func handleSetAccountClosingDay(conn *sql.DB) http.HandlerFunc {
 func accountExists(ctx context.Context, conn *sql.DB, id string) (bool, error) {
 	var exists bool
 	err := conn.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM financial_accounts WHERE id = ?)`, id).Scan(dbtypes.Bool(&exists))
+		`SELECT EXISTS(SELECT 1 FROM financial_accounts WHERE id = ? AND deleted_at IS NULL)`, id).Scan(dbtypes.Bool(&exists))
 	return exists, err
 }
 

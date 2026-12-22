@@ -42,7 +42,8 @@ Each decision carries an `origin`; precedence is
   removed) and same `movement_type`. Overwrites `automatic`; propagates to all
   installments of an installment purchase. Applies only to transactions that
   arrive **after** the manual decision — a manual decision never reclassifies
-  the past.
+  the past. A transaction deleted on its own stops teaching; one deleted with
+  its account keeps teaching.
 - `automatic` — Pluggy `source_category` mapping (`ApplyAutomatic`) or the
   card-bill-payment heuristic (`ApplyAutomaticCardPayment`). Writes only when
   there is no decision.

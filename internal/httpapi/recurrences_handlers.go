@@ -140,6 +140,10 @@ func handleCreateRecurringCommitment(conn *sql.DB) http.HandlerFunc {
 			return
 		}
 		commitment, err := recurrences.Create(r.Context(), conn, write)
+		if errors.Is(err, recurrences.ErrAccountNotFound) {
+			invalidRecurringCommitmentProblem(w, "A conta informada não existe.")
+			return
+		}
 		if err != nil {
 			recurringCommitmentUnavailableProblem(w)
 			return
@@ -164,6 +168,10 @@ func handleUpdateRecurringCommitment(conn *sql.DB) http.HandlerFunc {
 		commitment, err := recurrences.Update(r.Context(), conn, id, write)
 		if errors.Is(err, recurrences.ErrNotFound) {
 			writeProblem(w, 404, "recurring-commitment-not-found", "Compromisso não encontrado", "")
+			return
+		}
+		if errors.Is(err, recurrences.ErrAccountNotFound) {
+			invalidRecurringCommitmentProblem(w, "A conta informada não existe.")
 			return
 		}
 		if err != nil {

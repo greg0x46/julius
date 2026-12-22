@@ -31,7 +31,7 @@ export const api = {
     apiCategoryConfirmInvalid: "A confirmação da categoria é inválida.",
     apiManualCreate: "Não foi possível criar a transação manual.",
     apiManualSave: "Não foi possível salvar a transação manual.",
-    apiManualDelete: "Não foi possível excluir a transação manual.",
+    apiManualDelete: "Não foi possível excluir a transação.",
     apiReconciliationQuery: "Não foi possível consultar a conciliação desta transação.",
   },
   en: {
@@ -66,7 +66,7 @@ export const api = {
     apiCategoryConfirmInvalid: "The category confirmation is invalid.",
     apiManualCreate: "Could not create the manual transaction.",
     apiManualSave: "Could not save the manual transaction.",
-    apiManualDelete: "Could not delete the manual transaction.",
+    apiManualDelete: "Could not delete the transaction.",
     apiReconciliationQuery: "Could not query this transaction's reconciliation.",
   },
 } as const;

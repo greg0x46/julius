@@ -88,6 +88,8 @@ func NewServer(db *sql.DB, frontend fs.FS, secrets *settings.Secrets, config aut
 	mux.HandleFunc("GET /api/accounts/currencies", handleAccountCurrencies(exchange.New(db, nil)))
 	mux.HandleFunc("POST /api/accounts", handleWriteManualAccount(db, true))
 	mux.HandleFunc("PUT /api/accounts/{id}", handleWriteManualAccount(db, false))
+	mux.HandleFunc("DELETE /api/accounts/{id}", handleDeleteAccount(manual))
+	mux.HandleFunc("GET /api/accounts/{id}/deletion", handleGetAccountDeletion(db))
 	mux.HandleFunc("POST /api/accounts/{id}/adjustments", handleAdjustManualAccount(db))
 	mux.HandleFunc("GET /api/accounts", handleListAccounts(db))
 	mux.HandleFunc("GET /api/accounts/{id}", handleGetAccount(db))

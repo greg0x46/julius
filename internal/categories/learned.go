@@ -27,9 +27,11 @@ func similarityKey(description string) string {
 // hand to a transaction that looks like transactionID: same similarityKey
 // and same movement_type (a "Transferência enviada|X" and a "Transferência
 // Recebida|X" already differ in text, but the direction check also keeps a
-// same-named debit and credit apart). The transaction itself, soft-deleted
-// rows and inactive categories are skipped. ok is false when nothing
-// qualifies.
+// same-named debit and credit apart). The transaction itself, movements deleted
+// on their own and inactive categories are skipped. Movements deleted together
+// with their account (same deleted_at, see transactions.DeleteAccount) still
+// teach: dropping an account does not retract its categorizations. ok is false
+// when nothing qualifies.
 //
 // The installment suffix strip isn't expressible portably across SQLite and
 // Postgres, so the manual decisions (a small set — the user only ever
@@ -58,8 +60,9 @@ func learnedCategoryFor(ctx context.Context, q Querier, transactionID string) (c
 		SELECT ft.description, ft.movement_type, d.category_id
 		FROM transaction_category_decisions d
 		JOIN financial_transactions ft ON ft.id = d.transaction_id
+		JOIN financial_accounts fa ON fa.id = ft.account_id
 		JOIN categories c ON c.id = d.category_id
-		WHERE d.origin = ? AND ft.id <> ? AND ft.deleted_at IS NULL AND c.is_active = TRUE
+		WHERE d.origin = ? AND ft.id <> ? AND (ft.deleted_at IS NULL OR ft.deleted_at = fa.deleted_at) AND c.is_active = TRUE
 		ORDER BY d.changed_at DESC, d.transaction_id`,
 		string(OriginManual), transactionID,
 	)

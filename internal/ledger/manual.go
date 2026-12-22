@@ -138,9 +138,24 @@ func (s *Service) UpdateManual(ctx context.Context, id string, in transactions.M
 	return s.item(ctx, id)
 }
 
-// DeleteManual soft-deletes a lançamento manual.
+// DeleteManual soft-deletes a manual or file-imported lançamento.
 func (s *Service) DeleteManual(ctx context.Context, id string) error {
 	return transactions.DeleteManual(ctx, s.DB, id, s.OnIgnored)
+}
+
+// DeleteAccount soft-deletes a manual or file account with everything in it, or
+// nothing. The returned plan names the blockers of ErrAccountDeletionBlocked.
+func (s *Service) DeleteAccount(ctx context.Context, id string) (transactions.AccountDeletion, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return transactions.AccountDeletion{}, err
+	}
+	defer tx.Rollback()
+	plan, err := transactions.DeleteAccount(ctx, tx, id, s.OnIgnored)
+	if err != nil {
+		return plan, err
+	}
+	return plan, tx.Commit()
 }
 
 func (s *Service) item(ctx context.Context, id string) (transactions.Item, error) {

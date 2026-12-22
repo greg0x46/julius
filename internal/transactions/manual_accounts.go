@@ -40,7 +40,7 @@ func WriteManualAccount(ctx context.Context, q Querier, id string, in ManualAcco
    VALUES (?, 'manual', ?, 'BANK', ?, ?, ?, ?, ?)`, id, in.Name, in.CurrencyCode, openingRaw, archived, now, now)
 	} else {
 		// Take the same row lock as manual transaction creation before checking currency.
-		result, lockErr := q.ExecContext(ctx, `UPDATE financial_accounts SET updated_at = updated_at WHERE id = ?`, id)
+		result, lockErr := q.ExecContext(ctx, `UPDATE financial_accounts SET updated_at = updated_at WHERE id = ? AND deleted_at IS NULL`, id)
 		if lockErr != nil {
 			return "", lockErr
 		}
@@ -76,7 +76,7 @@ func WriteManualAccount(ctx context.Context, q Querier, id string, in ManualAcco
 }
 
 func AdjustManualAccount(ctx context.Context, q Querier, id string, amount decimal.Decimal, description string) error {
-	result, err := q.ExecContext(ctx, `UPDATE financial_accounts SET updated_at = ? WHERE id = ? AND origin = 'manual' AND archived_at IS NULL`, db.FormatTime(time.Now()), id)
+	result, err := q.ExecContext(ctx, `UPDATE financial_accounts SET updated_at = ? WHERE id = ? AND origin = 'manual' AND archived_at IS NULL AND deleted_at IS NULL`, db.FormatTime(time.Now()), id)
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func AdjustManualAccount(ctx context.Context, q Querier, id string, amount decim
 	}
 	if n == 0 {
 		var exists bool
-		err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM financial_accounts WHERE id = ?)`, id).Scan(dbtypes.Bool(&exists))
+		err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM financial_accounts WHERE id = ? AND deleted_at IS NULL)`, id).Scan(dbtypes.Bool(&exists))
 		if err != nil {
 			return err
 		}

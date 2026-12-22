@@ -196,7 +196,7 @@ func GetAccount(ctx context.Context, q Querier, id string) (Account, error) {
 
 func financialAccountIsBRL(ctx context.Context, q Querier, id string) error {
 	var currency, accountType sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT currency_code, account_type FROM financial_accounts WHERE id = ?`, id).Scan(&currency, &accountType)
+	err := q.QueryRowContext(ctx, `SELECT currency_code, account_type FROM financial_accounts WHERE id = ? AND deleted_at IS NULL`, id).Scan(&currency, &accountType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrInvalidInput
 	}

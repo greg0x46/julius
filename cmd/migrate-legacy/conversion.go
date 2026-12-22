@@ -47,6 +47,7 @@ var columnKinds = map[string]string{
 	"exchange_rates.fetched_at":                                      "timestamptz",
 	"exchange_rates.rate":                                            "numeric",
 	"financial_accounts.archived_at":                                 "timestamptz",
+	"financial_accounts.deleted_at":                                  "timestamptz",
 	"financial_accounts.available_credit_limit":                      "numeric",
 	"financial_accounts.balance":                                     "numeric",
 	"financial_accounts.balance_as_of":                               "timestamptz",

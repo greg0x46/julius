@@ -68,7 +68,7 @@ function StatementPreviewRow({ row, conflict, filename, decision, onDecision }: 
           <span className="statement-row-conflict-label">{t("differentBalances")}</span>
           <div className="statement-conflict-comparison">
             <section aria-label={t("existingTransactionOfLine", { number: row.line_number })}>
-              <strong>{t("existingTransaction")}</strong>
+              <strong>{t(conflict?.deleted ? "deletedTransaction" : "existingTransaction")}</strong>
               {conflict ? <>
                 {conflict.description !== row.description && <span>{conflict.description}</span>}
                 {conflict.occurred_at !== row.occurred_at && <span>{formatDate(conflict.occurred_at, timezone, language)}</span>}
@@ -86,7 +86,7 @@ function StatementPreviewRow({ row, conflict, filename, decision, onDecision }: 
           </div>
           <Radio.Group aria-label={t("lineDecision", { number: row.line_number })} value={decision}
             onChange={(event) => onDecision?.(row.line_number, event.target.value as "ignore" | "import")}>
-            <Radio value="ignore">{t("keepExistingIgnore")}</Radio>
+            <Radio value="ignore">{t(conflict?.deleted ? "keepDeletedIgnore" : "keepExistingIgnore")}</Radio>
             <Radio value="import">{t("importAsAnother")}</Radio>
           </Radio.Group>
         </div>

@@ -462,7 +462,7 @@ func ListActiveReconcileTargets(ctx context.Context, q Querier) (map[string]Rule
 // account labels and card numbers available across existing data, to
 // populate the rule-builder UI's autocomplete.
 func ListConditionOptions(ctx context.Context, q Querier) (accounts []string, cards []string, err error) {
-	rows, err := q.QueryContext(ctx, `SELECT name, institution FROM financial_accounts ORDER BY name, institution`)
+	rows, err := q.QueryContext(ctx, `SELECT name, institution FROM financial_accounts WHERE deleted_at IS NULL ORDER BY name, institution`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -552,7 +552,7 @@ func RenameAccounts(ctx context.Context, q Querier, renames map[string]string) e
 		}
 		return values, rows.Err()
 	}
-	names, err := pairs(`SELECT id, name FROM financial_accounts WHERE name IS NOT NULL`)
+	names, err := pairs(`SELECT id, name FROM financial_accounts WHERE name IS NOT NULL AND deleted_at IS NULL`)
 	if err != nil {
 		return err
 	}

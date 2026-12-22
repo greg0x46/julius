@@ -52,7 +52,7 @@ func isMCPAccountsWrite(op string) bool {
 }
 
 func mcpAccount(ctx context.Context, q transactions.Querier, id string) (accountDTO, error) {
-	d, err := scanAccount(q.QueryRowContext(ctx, `SELECT `+accountSelectColumns+accountSelectFrom+` WHERE fa.id=?`, id))
+	d, err := scanAccount(q.QueryRowContext(ctx, `SELECT `+accountSelectColumns+accountSelectFrom+` AND fa.id = ?`, id))
 	if err != nil {
 		return d, err
 	}

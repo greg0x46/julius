@@ -3,6 +3,7 @@ import { Skeleton } from "../components/ui";
 import { useParams } from "react-router-dom";
 
 import { isUuid } from "../api/contracts";
+import { DeleteAccountAction } from "../components/accounts/DeleteAccountAction";
 import { ManualAccountActions } from "../components/accounts/ManualAccountActions";
 import { AccountBillsTable } from "../components/accounts/AccountBillsTable";
 import { AccountCardsTable } from "../components/accounts/AccountCardsTable";
@@ -99,6 +100,7 @@ function ValidAccountDetail({ id }: { id: string }) {
           />
 
           <ManualAccountActions account={snapshot} />
+          <DeleteAccountAction account={snapshot} />
           {snapshot.account_type === "CREDIT" && (
             <>
               <AccountBillsTable

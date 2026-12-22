@@ -45,7 +45,7 @@ func financialContractPayloads() map[string]any {
 		ProviderUpdatedAt: &instant, UpdatedAt: &instant,
 	}
 	applyCreditUsage(&account)
-	accounts := []accountDTO{account, {ID: id, Origin: "manual", OpeningBalance: text("0.00"), ArchivedAt: text(instant.Format(time.RFC3339Nano)), AccountType: text("BANK")}}
+	accounts := []accountDTO{account, {ID: id, Origin: "manual", Deletable: true, OpeningBalance: text("0.00"), ArchivedAt: text(instant.Format(time.RFC3339Nano)), AccountType: text("BANK")}}
 	for _, source := range []string{closingDaySourceReported, closingDaySourceEstimated} {
 		copy := account
 		copy.ClosingDaySource = text(source)

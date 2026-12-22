@@ -18,10 +18,10 @@ import (
 var ErrAccountNotFound = errors.New("account not found")
 var ErrAccountArchived = errors.New("account archived")
 
-// ErrNotManual is returned by UpdateManual/DeleteManual when transactionID
-// names a row whose origin is "synced" — editing or deleting a lançamento
-// that came from a provider sync is not something this app lets the user do
-// by hand; the provider is the source of truth for that row.
+// ErrNotManual is returned by UpdateManual when transactionID names a row the
+// user did not type, and by DeleteManual when an automatic connection brought
+// it: the provider is the source of truth for that row, and a sync would
+// restore it. File-imported rows can be deleted, not edited (see Deletable).
 var ErrNotManual = errors.New("transaction is not manual")
 
 var ErrInvestmentLinked = errors.New("transaction has investment reconciliations")
@@ -97,24 +97,17 @@ func CreateManual(ctx context.Context, conn Querier, in ManualInput) (string, er
 	return id, nil
 }
 
-// requireManual loads origin for transactionID, distinguishing "no such row"
-// from "exists but isn't manual" so UpdateManual/DeleteManual can report the
-// right sentinel.
-func requireManual(ctx context.Context, q Querier, transactionID string) error {
-	var origin string
-	err := q.QueryRowContext(ctx,
-		`SELECT origin FROM financial_transactions WHERE id = ? AND deleted_at IS NULL`, transactionID,
-	).Scan(&origin)
+// transactionSource loads who a live transaction comes from; provider is empty
+// for a manual one.
+func transactionSource(ctx context.Context, q Querier, transactionID string) (origin, provider string, err error) {
+	err = q.QueryRowContext(ctx, `SELECT ft.origin, COALESCE(ds.provider, '')
+		FROM financial_transactions ft LEFT JOIN data_sources ds ON ds.id = ft.source_id
+		WHERE ft.id = ? AND ft.deleted_at IS NULL`, transactionID,
+	).Scan(&origin, &provider)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrTransactionNotFound
+		err = ErrTransactionNotFound
 	}
-	if err != nil {
-		return err
-	}
-	if origin != "manual" {
-		return ErrNotManual
-	}
-	return nil
+	return origin, provider, err
 }
 
 // UpdateManual overwrites a manual lançamento's core fields — account,
@@ -136,8 +129,12 @@ func UpdateManual(ctx context.Context, conn Querier, transactionID string, in Ma
 	if _, err := conn.ExecContext(ctx, `UPDATE financial_transactions SET id = id WHERE id = ?`, transactionID); err != nil {
 		return err
 	}
-	if err := requireManual(ctx, conn, transactionID); err != nil {
+	origin, _, err := transactionSource(ctx, conn, transactionID)
+	if err != nil {
 		return err
+	}
+	if origin != "manual" {
+		return ErrNotManual
 	}
 	if err := RequireNoTransferLink(ctx, conn, transactionID); err != nil {
 		return err
@@ -150,7 +147,7 @@ func UpdateManual(ctx context.Context, conn Querier, transactionID string, in Ma
 		return err
 	}
 	var currencyCode sql.NullString
-	err := conn.QueryRowContext(ctx,
+	err = conn.QueryRowContext(ctx,
 		`SELECT currency_code FROM financial_accounts WHERE id = ?`, in.AccountID,
 	).Scan(&currencyCode)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -178,7 +175,7 @@ func UpdateManual(ctx context.Context, conn Querier, transactionID string, in Ma
 	return err
 }
 
-// DeleteManual removes a manual lançamento from every view this package
+// DeleteManual removes a manual or file-imported lançamento from every view this package
 // serves (the ledger, totals, GetItem — see viewSelect's deleted_at filter),
 // by marking it deleted rather than physically removing the row.
 //
@@ -190,16 +187,16 @@ func UpdateManual(ctx context.Context, conn Querier, transactionID string, in Ma
 // deletion sidesteps that entirely: nothing about the row's history needs to
 // change, it just stops matching viewSelect's WHERE.
 //
+// A file-imported row keeps its identity, so importing the file again reports
+// it as a duplicate instead of bringing it back. Its account balance is the
+// statement's and does not change.
+//
 // onIgnored runs first, inside the same transaction, to detach whatever a
 // real inclusion change would detach (payable links, recurring
 // reconciliations — see ledger.OnIgnored) — a soft-deleted transaction
 // must not keep counting toward a payable's settled amount or a recurring
 // commitment's occurrence.
 func DeleteManual(ctx context.Context, conn *sql.DB, transactionID string, onIgnored OnIgnoredHook) error {
-	if err := requireManual(ctx, conn, transactionID); err != nil {
-		return err
-	}
-
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -208,23 +205,36 @@ func DeleteManual(ctx context.Context, conn *sql.DB, transactionID string, onIgn
 	if _, err := tx.ExecContext(ctx, `UPDATE financial_transactions SET id = id WHERE id = ?`, transactionID); err != nil {
 		return err
 	}
+	origin, provider, err := transactionSource(ctx, tx, transactionID)
+	if err != nil {
+		return err
+	}
+	if !Deletable(origin, provider) {
+		return ErrNotManual
+	}
 	if err := requireNoInvestmentLinks(ctx, tx, transactionID); err != nil {
 		return err
 	}
-
-	if err := UnlinkTransferForTransaction(ctx, tx, transactionID); err != nil {
+	if err := detachTransaction(ctx, tx, transactionID, onIgnored); err != nil {
 		return err
 	}
-	if onIgnored != nil {
-		if err := onIgnored(ctx, tx, transactionID); err != nil {
-			return err
-		}
-	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE financial_transactions SET deleted_at = ? WHERE id = ? AND origin = 'manual'`,
+		`UPDATE financial_transactions SET deleted_at = ? WHERE id = ?`,
 		db.FormatTime(time.Now()), transactionID,
 	); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// detachTransaction undoes what a movement about to be deleted is linked to.
+// Investment links are the caller's to refuse first.
+func detachTransaction(ctx context.Context, q Querier, transactionID string, onIgnored OnIgnoredHook) error {
+	if err := UnlinkTransferForTransaction(ctx, q, transactionID); err != nil {
+		return err
+	}
+	if onIgnored == nil {
+		return nil
+	}
+	return onIgnored(ctx, q, transactionID)
 }

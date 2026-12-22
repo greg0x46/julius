@@ -71,6 +71,16 @@ fields, spaces after commas). The file name never determines the period.
   file stays in the database for audit and is not included in logs or
   responses. The run is separate from Open Banking syncs.
   Learned categorization and automation apply to the new entries.
+- A file transaction can be deleted on its own. Its row keeps its identity, so
+  re-uploading the file reports it as a duplicate, with a warning that it was
+  deleted, and does not bring it back. A balance conflict with a deleted row
+  carries `deleted: true`; a live candidate is preferred. The account balance
+  stays the statement's. Past days are reconstructed without the deleted
+  movement, so ignore a real movement instead of deleting it.
+- A deleted file account leaves the account selector and the import history, and
+  cannot receive another file. Importing the same file into a new account starts
+  over, because the identity includes the account. Learned categories still
+  apply. See [account deletion](transactions.md).
 - File transactions show origin **Arquivo** in the statement and detail; the
   origin filter distinguishes Arquivo, Conexão automática and Manual.
 

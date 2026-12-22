@@ -32,6 +32,8 @@ export interface ImportConflict {
   payment_method: string;
   balance: string | null;
   filename: string | null;
+  /** The owner deleted it, so it no longer shows in the account. */
+  deleted?: boolean;
 }
 
 export interface ImportPreview {
@@ -99,7 +101,7 @@ function parsePreview(value: unknown): ImportPreview {
       return [line, {
         id: str(match.id), occurred_at: str(match.occurred_at), description: str(match.description),
         amount: str(match.amount), currency: str(match.currency), payment_method: str(match.payment_method),
-        balance: optionalStr(match.balance), filename: optionalStr(match.filename),
+        balance: optionalStr(match.balance), filename: optionalStr(match.filename), ...(match.deleted === true ? { deleted: true } : {}),
       }];
     })),
     rows: item.rows.map((value): ImportRow => {
