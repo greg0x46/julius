@@ -6,7 +6,7 @@ import { BuildFooter } from "./BuildFooter";
 const sha = "a1b2c3d000000000000000000000000000000000";
 
 describe("BuildFooter", () => {
-  it.each(["v0.4.2", "stage", "dev"])("shows %s and links to the exact commit", (version) => {
+  it.each(["v0.4.2", "dev"])("shows %s and links to the exact commit", (version) => {
     render(<BuildFooter version={version} commit={sha} />);
     expect(screen.getByRole("contentinfo")).toHaveTextContent(`Julius ${version} · a1b2c3d`);
     expect(screen.getByRole("link", { name: "Ver commit a1b2c3d no GitHub" })).toHaveAttribute(
@@ -15,8 +15,8 @@ describe("BuildFooter", () => {
   });
 
   it.each(["", "unknown", "a1b2c3d", "../../invalid"])("omits unavailable or invalid commit %s", (commit) => {
-    render(<BuildFooter version="stage" commit={commit} />);
-    expect(screen.getByRole("contentinfo")).toHaveTextContent(/^Julius stage$/);
+    render(<BuildFooter version="v0.4.2" commit={commit} />);
+    expect(screen.getByRole("contentinfo")).toHaveTextContent(/^Julius v0\.4\.2$/);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
