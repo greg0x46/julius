@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n/context";
 import { DailyAllowanceCard } from "../components/home/DailyAllowanceCard";
 import { MonthBalancesCard } from "../components/home/MonthBalancesCard";
 import { NegativeBalanceAlert } from "../components/home/NegativeBalanceAlert";
@@ -9,23 +10,23 @@ import { SpendingByCategoryCard } from "../components/home/SpendingByCategoryCar
 import { PeriodBalanceCard } from "../components/home/PeriodBalanceCard";
 
 import { PeriodNavigator } from "../components/filters/PeriodNavigator";
-import { periodPresets } from "../components/filters/periodPresets";
 import { Page } from "../components/layout";
 import { usePeriod } from "../hooks/usePeriod";
 
 export function HomePage() {
-  const { period, setPeriod } = usePeriod();
+  const { t } = useTranslation();
+  const { period, setPeriod, presets } = usePeriod();
   return (
     <Page
-      title="Início"
+      title={t("home")}
       compactMobileHeader
       context={
         <PeriodNavigator
           id="home-period"
           value={[period.from, period.to]}
-          presets={periodPresets()}
+          presets={presets}
           onChange={setPeriod}
-          reset={{ preset: "this-month", label: "Este mês" }}
+          reset={{ preset: "this-month", label: t("thisMonth") }}
           bare
         />
       }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/greg0x46/julius/internal/auth"
 	"github.com/greg0x46/julius/internal/exchange"
+	"github.com/greg0x46/julius/internal/httplog"
 	"github.com/greg0x46/julius/internal/ledger"
 	"github.com/greg0x46/julius/internal/marketdata"
 	"github.com/greg0x46/julius/internal/settings"
@@ -35,6 +36,10 @@ func NewServer(db *sql.DB, frontend fs.FS, secrets *settings.Secrets, config aut
 	mux.HandleFunc("POST /api/auth/logout", authentication.logout)
 	mux.HandleFunc("PUT /api/auth/password", authentication.password)
 	mux.HandleFunc("PUT /api/auth/config", authentication.updateConfig)
+	mux.HandleFunc("GET /api/settings/mcp", authentication.getMCP)
+	mux.HandleFunc("PUT /api/settings/mcp", authentication.updateMCP)
+	mux.HandleFunc("PATCH /api/settings/mcp/connections/{id}", authentication.changeMCPConnection)
+	mux.HandleFunc("DELETE /api/settings/mcp/connections/{id}", authentication.changeMCPConnection)
 	mux.HandleFunc("PUT /api/settings/pluggy", handlePluggySettings(db, secrets))
 	mux.HandleFunc("GET /api/settings/quotes", handleGetQuotesSettings(db))
 	mux.HandleFunc("PUT /api/settings/quotes", handleQuotesSettings(db, secrets))
@@ -126,6 +131,12 @@ func NewServer(db *sql.DB, frontend fs.FS, secrets *settings.Secrets, config aut
 	mux.HandleFunc("PUT /api/investment-operations/{id}", handleUpdateInvestmentOperation(db))
 	mux.HandleFunc("DELETE /api/investment-operations/{id}", handleDeleteInvestmentOperation(db))
 
+	// Movements the provider never reported for one of its own holdings. They
+	// live beside the provider's, which stay read-only.
+	mux.HandleFunc("POST /api/investment-movements", handleCreateInvestmentMovement(db))
+	mux.HandleFunc("PUT /api/investment-movements/{id}", handleUpdateInvestmentMovement(db))
+	mux.HandleFunc("DELETE /api/investment-movements/{id}", handleDeleteInvestmentMovement(db))
+
 	mux.HandleFunc("GET /api/investment-reconciliations", handleListInvestmentReconciliations(db))
 	mux.HandleFunc("POST /api/investment-reconciliations", handleCreateInvestmentReconciliation(db))
 	mux.HandleFunc("DELETE /api/investment-reconciliations/{id}", handleDeleteInvestmentReconciliation(db))
@@ -191,6 +202,10 @@ func NewServer(db *sql.DB, frontend fs.FS, secrets *settings.Secrets, config aut
 	// so the next route added there would panic at startup. A distinct first
 	// segment cannot collide.
 	mux.HandleFunc("GET /api/recurring-scenarios", handleListRecurringCommitments(db))
+	mux.HandleFunc("GET /api/recurrence-suggestions", handleRecurrenceSuggestions(db))
+	mux.HandleFunc("POST /api/recurrence-suggestions/review", handleReviewRecurrenceSuggestion(db))
+	mux.HandleFunc("POST /api/recurrence-suggestions/accept", handleAcceptRecurrenceSuggestions(db))
+	mux.HandleFunc("POST /api/recurrence-suggestions/dismiss", handleDismissRecurrenceSuggestion(db))
 	mux.HandleFunc("POST /api/recurring-scenarios", handleCreateRecurringCommitment(db))
 	mux.HandleFunc("PUT /api/recurring-scenarios/{id}", handleUpdateRecurringCommitment(db))
 	mux.HandleFunc("PATCH /api/recurring-scenarios/{id}", handleSetRecurringCommitmentActive(db))
@@ -205,7 +220,8 @@ func NewServer(db *sql.DB, frontend fs.FS, secrets *settings.Secrets, config aut
 
 	mux.Handle("/", spaHandler(frontend))
 
-	return limitBody(authentication.gate(mux))
+	// Outermost, so even rejections from limitBody and the gate name the route.
+	return httplog.WithRoute(mux, limitBody(authentication.gate(mux)))
 }
 
 func handleHealth(db *sql.DB) http.HandlerFunc {

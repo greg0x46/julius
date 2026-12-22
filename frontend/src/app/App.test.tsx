@@ -31,3 +31,4 @@ describe("App shell", () => {
     expect(screen.getByRole("link", { name: "Metas" })).toHaveAttribute("aria-current", "page");
   });
 });
+

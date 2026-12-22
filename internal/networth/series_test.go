@@ -8,6 +8,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/greg0x46/julius/internal/dates"
 	"github.com/greg0x46/julius/internal/db"
 	"github.com/greg0x46/julius/internal/exchange"
 	"github.com/greg0x46/julius/internal/investments"
@@ -415,4 +416,55 @@ func TestSeriesLeavesADayWithAnUnpricedHoldingUnavailable(t *testing.T) {
 	}
 	last := points[len(points)-1]
 	assertDecimalEqual(t, "today is the provider balance", last.Breakdown.InvestmentBalance, "500")
+}
+
+// TestSeriesReachesBackAtMostTheSpanCap: one mistyped year in an old
+// transaction must not make the series cover centuries of days.
+func TestSeriesReachesBackAtMostTheSpanCap(t *testing.T) {
+	f := newFixture(t)
+	account := f.addAccount("", "1000.00")
+	f.addTransaction(account, time.Date(202, 3, 16, 12, 0, 0, 0, time.UTC), "-100.00", "DEBIT")
+	f.addTransaction(account, daysAgo(5), "50.00", "CREDIT")
+
+	points := f.series(today, nil)
+	if got, want := len(points), dates.MaxSpanDays+1; got != want {
+		t.Fatalf("points = %d, want %d (the cap plus today)", got, want)
+	}
+	if want := today.AddDate(0, 0, -dates.MaxSpanDays); !points[0].Day.Equal(want) {
+		t.Fatalf("series starts on %s, want %s", points[0].Day, want)
+	}
+	if !points[len(points)-1].Day.Equal(today) {
+		t.Fatalf("series ends on %s, want today", points[len(points)-1].Day)
+	}
+	// The newer movement is still reversed on the days before it.
+	before, ok := pointOn(t, points, daysAgo(6))
+	if !ok {
+		t.Fatal("no point six days ago")
+	}
+	assertDecimalEqual(t, "cash before the credit", before.Breakdown.CashBalance, "950")
+}
+
+// TestSeriesCutsPastDaysInTodaysZone: 22:00 in Sao Paulo is already the next
+// day in UTC, but the movement belongs to the local day.
+func TestSeriesCutsPastDaysInTodaysZone(t *testing.T) {
+	loc, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	account := f.addAccount("BANK", "100")
+	at := func(day, hour int) time.Time { return time.Date(2024, 6, day, hour, 0, 0, 0, loc) }
+	f.addTransaction(account, at(10, 22), "30", "CREDIT")
+	f.addTransaction(account, at(12, 22), "20", "CREDIT")
+
+	points := f.series(at(14, 22), nil)
+	if len(points) != 5 {
+		t.Fatalf("got %d points, want 5 (June 10 to 14)", len(points))
+	}
+	for i, want := range []string{"80", "80", "100", "100", "100"} {
+		if got := points[i].Day.Format(time.DateOnly); got != at(10+i, 0).Format(time.DateOnly) {
+			t.Errorf("point %d is %s", i, got)
+		}
+		assertDecimalEqual(t, points[i].Day.Format(time.DateOnly), points[i].Breakdown.CashBalance, want)
+	}
 }

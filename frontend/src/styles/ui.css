@@ -134,8 +134,10 @@ svg.ui-icon {
   box-shadow: 0 0 0 4px var(--color-surface);
 }
 .ui-input-affix-wrapper > button {
+  flex-shrink: 0;
   border: 0;
   padding: 6px;
+  white-space: nowrap;
 }
 .ui-select {
   display: inline-block;
@@ -471,11 +473,13 @@ input[type="radio"] {
   position: fixed;
   z-index: 3000;
   top: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  right: auto;
+  left: 0;
+  right: 0;
   bottom: auto;
-  margin: 0;
+  width: fit-content;
+  height: auto;
+  max-width: calc(100vw - 2 * var(--space-4));
+  margin: 0 auto;
   padding: 0;
   border: 0;
   background: transparent;
@@ -485,8 +489,12 @@ input[type="radio"] {
 }
 .ui-messages:popover-open {
   display: grid;
+  align-content: start;
+  justify-items: center;
 }
 .ui-message {
+  height: auto;
+  text-align: center;
   padding: 10px 20px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);

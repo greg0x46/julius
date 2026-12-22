@@ -1,64 +1,65 @@
+import { useTranslation } from "../i18n/context";
 import { Alert, Button, Radio, Select, Skeleton } from "../components/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listAccountCurrencies } from "../api/accounts";
-import { queryKeys } from "../api/queryKeys";
+import { discardAfterTimezoneChange, queryKeys } from "../api/queryKeys";
 import { FormField } from "../components/forms/FormField";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 
-import { getPreferences, updatePreferences } from "../api/preferences";
-import type { TransactionsPeriodBasis } from "../api/contracts";
+import { updatePreferences } from "../api/preferences";
+import { defaultTimezone, type Preferences, type TransactionsPeriodBasis } from "../api/contracts";
 import { UnavailableState } from "../components/AsyncState";
 import { Section } from "../components/layout";
 import { SettingsPageContainer as PageContainer } from "../components/SettingsPageContainer";
 import { useFeedback } from "../components/shared/useFeedback";
+import { usePreferences } from "../hooks/usePreferences";
+import { timezoneChoices } from "../presentation/timezone";
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
 export function GeneralSettingsPage() {
+  const { t, language, setLanguage } = useTranslation();
   const client = useQueryClient();
   const currencies = useQuery({
     queryKey: ["account-currencies"],
     queryFn: ({ signal }) => listAccountCurrencies(signal),
   });
-  const names = new Intl.DisplayNames(["pt-BR"], { type: "currency" });
-  const [currency, setCurrency] = useState("BRL");
-  const [basis, setBasis] = useState<TransactionsPeriodBasis | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const names = new Intl.DisplayNames([language], { type: "currency" });
+  const preferences = usePreferences();
+  const saved = preferences.data;
+  // What the person changed since the last save; the rest follows the server.
+  const [edits, setEdits] = useState<Partial<Preferences>>({});
+  const currency = edits.reference_currency ?? saved?.reference_currency ?? "BRL";
+  const timezone = edits.timezone ?? saved?.timezone ?? defaultTimezone;
+  const basis = edits.transactions_period_basis ?? saved?.transactions_period_basis ?? null;
+  const zoneOptions = useMemo(
+    () =>
+      timezoneChoices(saved?.timezone).map((zone) => ({
+        value: zone,
+        label: zone,
+        searchText: `${zone} ${zone.replaceAll("_", " ")}`,
+      })),
+    [saved?.timezone],
+  );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
   const feedback = useFeedback();
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError(null);
-    getPreferences(controller.signal)
-      .then((preferences) => {
-        setBasis(preferences.transactions_period_basis);
-        setCurrency(preferences.reference_currency);
-      })
-      .catch((error) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        // A fixed sentence: whatever the transport said is not for the user.
-        setLoadError("Não foi possível carregar as preferências.");
-      })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
-  }, [attempt]);
-
   const save = async () => {
-    if (basis === null) return;
+    if (saved === undefined || basis === null) return;
     setSaving(true);
     setSaveError(null);
     try {
-      await updatePreferences({
+      const next = await updatePreferences({
         transactions_period_basis: basis,
         reference_currency: currency,
+        timezone,
       });
+      client.setQueryData(queryKeys.preferences, next);
+      setEdits({});
+      if (next.timezone !== saved.timezone) await discardAfterTimezoneChange(client);
       for (const queryKey of [
         queryKeys.timeline,
         queryKeys.netWorth,
@@ -69,9 +70,9 @@ export function GeneralSettingsPage() {
         await client.cancelQueries({ queryKey });
         client.removeQueries({ queryKey });
       }
-      feedback.success("Preferências salvas");
+      feedback.success(t("preferencesSaved"));
     } catch (error) {
-      const message = errorMessage(error, "Não foi possível salvar as preferências.");
+      const message = errorMessage(error, t("preferencesSaveError"));
       setSaveError(message);
       feedback.error(message);
     } finally {
@@ -80,24 +81,39 @@ export function GeneralSettingsPage() {
   };
 
   return (
-    <PageContainer title="Geral" subTitle="Preferências gerais do Julius" compactMobileHeader>
-      <Section title="Preferências">
-        {loading ? (
+    <PageContainer title={t("general")} subTitle={t("generalSubtitle")} compactMobileHeader>
+      <Section title={t("preferences")}>
+        {preferences.isPending ? (
           <Skeleton active paragraph={{ rows: 2 }} />
-        ) : loadError ? (
-          <UnavailableState onRetry={() => setAttempt((count) => count + 1)}>{loadError}</UnavailableState>
+        ) : saved === undefined ? (
+          // A fixed sentence: whatever the transport said is not for the user.
+          <UnavailableState onRetry={() => void preferences.refetch()}>
+            {t("preferencesLoadError")}
+          </UnavailableState>
         ) : (
           <div className="settings-form">
+            <FormField label={t("language")} htmlFor="language">
+              <Select
+                id="language"
+                value={language}
+                onChange={(next: string) => setLanguage(next === "en" ? "en" : "pt-BR")}
+                style={{ width: "100%" }}
+                options={[
+                  { value: "pt-BR", label: <span lang="pt-BR">Português (Brasil)</span>, searchText: "Português (Brasil)" },
+                  { value: "en", label: <span lang="en">English</span>, searchText: "English" },
+                ]}
+              />
+            </FormField>
             <FormField
-              label="Moeda de referência"
+              label={t("referenceCurrency")}
               htmlFor="reference-currency"
-              hint="Moeda usada nos totais e relatórios. Os valores originais de contas, transações e investimentos são preservados."
+              hint={t("referenceCurrencyHint")}
             >
               <Select
                 id="reference-currency"
                 aria-describedby="reference-currency-hint"
                 value={currency}
-                onChange={setCurrency}
+                onChange={(code: string) => setEdits((current) => ({ ...current, reference_currency: code }))}
                 disabled={saving}
                 loading={currencies.isLoading}
                 showSearch
@@ -112,43 +128,62 @@ export function GeneralSettingsPage() {
             {currencies.isError && (
               <Alert
                 type="error"
-                message="Não foi possível carregar as moedas."
-                action={<Button onClick={() => currencies.refetch()}>Tentar novamente</Button>}
+                message={t("currenciesLoadError")}
+                action={<Button onClick={() => currencies.refetch()}>{t("retry")}</Button>}
               />
             )}
-            <h3>Mês das transações de cartão de crédito</h3>
+            <FormField
+              label={t("timezone")}
+              htmlFor="timezone"
+              hint={t("timezoneHint")}
+            >
+              <Select
+                id="timezone"
+                aria-describedby="timezone-hint"
+                value={timezone}
+                onChange={(zone: string) => setEdits((current) => ({ ...current, timezone: zone }))}
+                disabled={saving}
+                showSearch
+                optionFilterProp="searchText"
+                style={{ width: "100%" }}
+                options={zoneOptions}
+              />
+            </FormField>
+            <h3>{t("cardTransactionMonth")}</h3>
             <p className="settings-radio-hint">
-              Escolha se as compras no cartão contam no mês em que foram feitas ou no mês da fatura em que são
-              pagas. Transações de débito e de outras contas não têm essa distinção.
+              {t("cardMonthHint")}
             </p>
             {saveError && <Alert type="error" showIcon message={saveError} />}
             <Radio.Group
-              aria-label="Mês das transações de cartão de crédito"
+              aria-label={t("cardTransactionMonth")}
               disabled={saving}
               value={basis}
-              onChange={(event) => setBasis(event.target.value as TransactionsPeriodBasis)}
+              onChange={(event) =>
+                setEdits((current) => ({
+                  ...current,
+                  transactions_period_basis: event.target.value as TransactionsPeriodBasis,
+                }))
+              }
             >
               <div className="settings-radio">
                 <Radio value="occurred_at">
                   <span className="settings-radio-body">
-                    Mês da compra
-                    <span className="settings-radio-hint">Cada compra conta no mês em que foi realizada.</span>
+                    {t("purchaseMonth")}
+                    <span className="settings-radio-hint">{t("purchaseMonthHint")}</span>
                   </span>
                 </Radio>
                 <Radio value="paid_at">
                   <span className="settings-radio-body">
-                    Mês do pagamento
+                    {t("paymentMonth")}
                     <span className="settings-radio-hint">
-                      Cada compra conta no mês da fatura em que é efetivamente paga. Compras recentes, cuja
-                      fatura ainda não fechou, usam uma estimativa que se ajusta sozinha assim que a fatura
-                      fecha numa sincronização seguinte.
+                      {t("paymentMonthHint")}
                     </span>
                   </span>
                 </Radio>
               </div>
             </Radio.Group>
             <Button type="primary" loading={saving} disabled={!currencies.data} onClick={save}>
-              Salvar
+              {t("save")}
             </Button>
           </div>
         )}

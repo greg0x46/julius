@@ -140,7 +140,7 @@ c "feat: landed after the changelog was prepared (#9)"
 tag=$("$NV")
 eq "a feat on top changes the computed version to v0.4.0" "v0.4.0" "$tag"
 run "$CS" "$tag"
-eq "...which has no section, so the release job fails instead of publishing" "1" "$RC"
+eq "...which has no section until the release job commits it" "1" "$RC"
 
 section "A24: one committed changelog, no generated dev changelog"
 new_repo; c "feat: first"; git tag v0.3.0

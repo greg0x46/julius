@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/greg0x46/julius/internal/automation"
@@ -22,6 +23,7 @@ import (
 	"github.com/greg0x46/julius/internal/goals"
 	"github.com/greg0x46/julius/internal/investments"
 	"github.com/greg0x46/julius/internal/ledger"
+	"github.com/greg0x46/julius/internal/payables"
 	"github.com/greg0x46/julius/internal/recurrences"
 	"github.com/greg0x46/julius/internal/scenarios"
 	"github.com/greg0x46/julius/internal/transactions"
@@ -87,6 +89,9 @@ func PreviewMCPWrite(ctx context.Context, q transactions.Querier, in MCPWriteReq
 		}
 		return err
 	}
+	if isMCPAccountsWrite(in.Operation) {
+		return previewMCPAccountsWrite(ctx, q, p)
+	}
 	switch in.Operation {
 	case "create_manual_transaction", "update_manual_transaction":
 		var req manualTransactionRequest
@@ -100,7 +105,7 @@ func PreviewMCPWrite(ctx context.Context, q transactions.Querier, in MCPWriteReq
 		if json.Unmarshal(fields["amount"], &amount) != nil || len(amount) > 64 || !plainWriteDecimal.MatchString(amount) || !validWriteID(req.AccountID) || !validOptionalWriteID(req.CategoryID) || len(req.Description) > 1000 {
 			return p, errMCPWriteInput
 		}
-		if _, ok := req.toManualInput(); !ok {
+		if _, ok := req.toManualInput(time.UTC); !ok {
 			return p, errMCPWriteInput
 		}
 		if create && !validManualIdempotencyKey(in.IdempotencyKey) {
@@ -347,6 +352,9 @@ func (w *mcpWriteResponse) WriteHeader(status int) { w.status = status }
 
 func ExecuteMCPWrite(ctx context.Context, conn *sql.DB, approved MCPWritePreview) (MCPWriteResult, error) {
 	in := approved.Request
+	if isMCPAccountsWrite(in.Operation) {
+		return executeMCPAccountsWrite(ctx, conn, approved)
+	}
 	if investmentWrite(in.Operation) {
 		return executeMCPInvestmentWrite(ctx, conn, approved)
 	}
@@ -477,7 +485,7 @@ func MCPWriteError(err error) string {
 		return err.Error() + "; check the identifier and planning fields, then request a new preview"
 	case errors.Is(err, recurrences.ErrLinkedToAutomationRule), errors.Is(err, scenarios.ErrScenarioLinkedToAutomationRule):
 		return "recurring commitment is targeted by an automation rule; remove its reconcile action before deleting"
-	case errors.Is(err, errMCPWriteInput), errors.Is(err, ErrMCPWriteConflict), errors.Is(err, transactions.ErrNotManual), errors.Is(err, transactions.ErrTransactionNotFound), errors.Is(err, categories.ErrCategoryInvalid), errors.Is(err, categories.ErrNotFound), errors.Is(err, automation.ErrNotFound):
+	case errors.Is(err, payables.ErrNotFound), errors.Is(err, payables.ErrLinkNotFound), errors.Is(err, transactions.ErrAccountNotFound), errors.Is(err, transactions.ErrAccountArchived), errors.Is(err, transactions.ErrAccountNotManual), errors.Is(err, transactions.ErrAccountHasMovements), errors.Is(err, transactions.ErrAccountNotActiveManual), errors.Is(err, transactions.ErrInvalidTransfer), errors.Is(err, transactions.ErrTransferLinked), errors.Is(err, transactions.ErrTransferNotFound), errors.Is(err, transactions.ErrInvestmentLinked), errors.Is(err, errMCPWriteInput), errors.Is(err, ErrMCPWriteConflict), errors.Is(err, transactions.ErrNotManual), errors.Is(err, transactions.ErrTransactionNotFound), errors.Is(err, categories.ErrCategoryInvalid), errors.Is(err, categories.ErrNotFound), errors.Is(err, automation.ErrNotFound):
 		return err.Error()
 	default:
 		return "financial write unavailable; request a new preview"
@@ -488,6 +496,20 @@ func MCPWriteError(err error) string {
 func MCPWriteInputSchema(operation string) any {
 	var typ reflect.Type
 	switch operation {
+	case "create_manual_account", "update_manual_account":
+		typ = reflect.TypeFor[manualAccountRequest]()
+	case "adjust_manual_account":
+		typ = reflect.TypeFor[manualAccountAdjustmentRequest]()
+	case "create_transfer":
+		typ = reflect.TypeFor[transferWriteRequest]()
+	case "create_payable":
+		typ = reflect.TypeFor[payableCreateRequest]()
+	case "update_payable":
+		typ = reflect.TypeFor[payableUpdateRequest]()
+	case "create_payable_link":
+		typ = reflect.TypeFor[payableLinkWriteRequest]()
+	case "delete_payable_link":
+		typ = reflect.TypeFor[payableUnlinkWriteRequest]()
 	case "create_investment_account":
 		typ = reflect.TypeFor[investmentAccountCreateRequest]()
 	case "update_investment_account":
@@ -521,9 +543,18 @@ func MCPWriteInputSchema(operation string) any {
 	default:
 		typ = reflect.TypeFor[struct{}]()
 	}
-	schema, err := jsonschema.ForType(typ, &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[investmentDecimal](): {Type: "string", Pattern: plainWriteDecimal.String(), MaxLength: new(64), Description: "Exact native BRL decimal string; no exponent."}, reflect.TypeFor[investmentText](): {Types: []string{"string", "null"}}, reflect.TypeFor[decimal.Decimal](): {Type: "string", Description: "Signed exact decimal string, nonzero, at most 64 characters; no exponent."}}})
+	schema, err := jsonschema.ForType(typ, &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[investmentDecimal](): {Type: "string", Pattern: plainWriteDecimal.String(), MaxLength: new(64), Description: "Exact native BRL decimal string; no exponent."}, reflect.TypeFor[investmentText](): {Types: []string{"string", "null"}}, reflect.TypeFor[decimal.Decimal](): {Type: "string", Description: "Signed exact decimal string, nonzero, at most 64 characters; no exponent; at most 4 decimal places and below 10^13 in absolute value."}}})
 	if err != nil {
 		panic(err)
+	}
+	if operation == "create_manual_account" {
+		schema.Required = []string{"name"}
+	}
+	if operation == "update_manual_account" {
+		schema.Required = []string{"name", "currency_code", "opening_balance", "archived"}
+	}
+	if operation == "create_payable" {
+		schema.Required = []string{"kind", "name", "total_amount"}
 	}
 	switch operation {
 	case "create_investment_account":
@@ -541,7 +572,7 @@ func MCPWriteInputSchema(operation string) any {
 		schema.Required = nil
 	}
 	if operation == "create_goal" || operation == "update_goal" {
-		schema.Properties["target_amount"] = &jsonschema.Schema{Type: "string", Description: "Positive exact BRL decimal string; at most 64 characters, no exponent."}
+		schema.Properties["target_amount"] = &jsonschema.Schema{Type: "string", Description: "Positive exact BRL decimal string; at most 64 characters, no exponent; at most 4 decimal places and below 10^13."}
 		schema.Required = []string{"name", "metric", "target_amount"}
 	}
 	if operation == "create_recurring_commitment" || operation == "update_recurring_commitment" {
@@ -560,6 +591,9 @@ func MCPWriteInputSchema(operation string) any {
 	optionalTargets = func(s *jsonschema.Schema) {
 		if s == nil {
 			return
+		}
+		if operation == "create_transfer" && s.Properties["occurred_at"] != nil {
+			s.Required = []string{"account_id", "description", "amount", "occurred_at"}
 		}
 		if s.Properties["scenario_id"] != nil && s.Properties["type"] != nil {
 			s.Required = []string{"type"}
@@ -589,7 +623,12 @@ func MCPWriteInputSchema(operation string) any {
 	}
 	defs := schema.Defs
 	schema.Defs = nil
-	return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false, "$defs": defs}
+	root := map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
+	// A null $defs is invalid JSON Schema and clients such as ChatGPT reject the tool.
+	if len(defs) > 0 {
+		root["$defs"] = defs
+	}
+	return root
 }
 
 func mcpTransactionLinks(ctx context.Context, q transactions.Querier, id string) ([]map[string]string, error) {

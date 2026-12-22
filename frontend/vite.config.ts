@@ -7,7 +7,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 const apiProxyTarget = process.env.JULIUS_DEV_API_URL ?? "http://localhost:8000";
 
 // .ts tests that need the DOM; every other .ts test runs without jsdom.
-const domTsTests = ["src/api/statementImports.test.ts"];
+const domTsTests = ["src/api/statementImports.test.ts", "src/i18n/apiMessage.test.ts"];
 
 function gitValue(...args: string[]): string {
   try {
@@ -21,10 +21,9 @@ function gitValue(...args: string[]): string {
   }
 }
 
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, fileURLToPath(new URL(".", import.meta.url))), ...process.env };
-  const version = env.VITE_APP_VERSION?.trim() ||
-    (command === "build" && gitValue("branch", "--show-current") === "stage" ? "stage" : "dev");
+  const version = env.VITE_APP_VERSION?.trim() || "dev";
   const commit = env.VITE_APP_COMMIT?.trim() || gitValue("rev-parse", "HEAD");
   return {
     define: {

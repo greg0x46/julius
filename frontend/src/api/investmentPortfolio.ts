@@ -1,3 +1,4 @@
+import { apiMessage } from "../i18n/apiMessage";
 import { apiFetch } from "./transport";
 import {
   parseInvestmentAccount,
@@ -12,6 +13,7 @@ import {
   parseInvestmentPositionList,
   parseInvestmentReconciliation,
   parseInvestmentReconciliationList,
+  parseInvestmentTransaction,
   parseInvestmentSummary,
   parseProblem,
   type InvestmentAccount,
@@ -27,15 +29,17 @@ import {
   type InvestmentPeriodSource,
   type InvestmentPosition,
   type InvestmentPositionUpdate,
+  type InvestmentMovementWrite,
   type InvestmentPositionWrite,
   type InvestmentReconciliation,
   type InvestmentReconciliationWrite,
   type InvestmentSummary,
+  type InvestmentTransaction,
   type Problem,
 } from "./contracts";
 import { ApiError, isAbortError } from "./problems";
 
-const defaultMessage = "Não foi possível atualizar os investimentos.";
+const defaultMessage = () => apiMessage("apiInvestmentsUpdate");
 
 async function send<T>(
   input: RequestInfo | URL,
@@ -48,7 +52,7 @@ async function send<T>(
     response = await apiFetch(input, init);
   } catch (error) {
     if (isAbortError(error)) throw error;
-    throw new ApiError("transport", defaultMessage);
+    throw new ApiError("transport", defaultMessage());
   }
 
   const contentType = response.headers.get("content-type")?.split(";")[0].trim();
@@ -63,17 +67,17 @@ async function send<T>(
     }
     throw new ApiError(
       response.status === 404 ? "not_found" : response.status === 409 ? "conflict" : "response",
-      problem?.detail ?? problem?.title ?? defaultMessage,
+      problem?.detail ?? problem?.title ?? defaultMessage(),
       problem,
     );
   }
 
   if (parser === null) return undefined as T;
-  if (contentType !== "application/json") throw new ApiError("response", defaultMessage);
+  if (contentType !== "application/json") throw new ApiError("response", defaultMessage());
   try {
     return parser(await response.json());
   } catch {
-    throw new ApiError("response", defaultMessage);
+    throw new ApiError("response", defaultMessage());
   }
 }
 
@@ -271,6 +275,37 @@ export function updateInvestmentOperation(
 export function deleteInvestmentOperation(operationId: string): Promise<void> {
   return send(
     `/api/investment-operations/${encodeURIComponent(operationId)}`,
+    { method: "DELETE", headers: { Accept: "application/json" } },
+    204,
+    null,
+  );
+}
+
+/** Movements the owner records for a provider holding the provider did not report them for. */
+export function createInvestmentMovement(write: InvestmentMovementWrite): Promise<InvestmentTransaction> {
+  return send(
+    "/api/investment-movements",
+    { method: "POST", headers: json, body: JSON.stringify(write) },
+    201,
+    parseInvestmentTransaction,
+  );
+}
+
+export function updateInvestmentMovement(
+  movementId: string,
+  write: InvestmentMovementWrite,
+): Promise<InvestmentTransaction> {
+  return send(
+    `/api/investment-movements/${encodeURIComponent(movementId)}`,
+    { method: "PUT", headers: json, body: JSON.stringify(write) },
+    200,
+    parseInvestmentTransaction,
+  );
+}
+
+export function deleteInvestmentMovement(movementId: string): Promise<void> {
+  return send(
+    `/api/investment-movements/${encodeURIComponent(movementId)}`,
     { method: "DELETE", headers: { Accept: "application/json" } },
     204,
     null,

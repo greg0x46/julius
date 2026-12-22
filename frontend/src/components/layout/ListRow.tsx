@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n/context";
 import { Grid } from "../ui";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -29,6 +30,12 @@ export interface ListRowProps {
   ariaLabel?: string;
   /** Keep title and meta to one line each, cut with an ellipsis (names and institutions that can run long). */
   truncate?: boolean;
+  /**
+   * A control beside the row, as its sibling and never inside the button
+   * (a selection checkbox): the row stays one tap target for what it opens.
+   * Give the control its own 44px target and accessible name.
+   */
+  leading?: ReactNode;
   className?: string;
 }
 
@@ -48,6 +55,7 @@ export function ListRow({
   href,
   ariaLabel,
   truncate,
+  leading,
   className,
 }: ListRowProps) {
   const body = (
@@ -66,19 +74,24 @@ export function ListRow({
   );
   const classes = ["list-row", truncate && "list-row-truncate", className].filter(Boolean).join(" ");
 
+  const control =
+    href !== undefined ? (
+      <Link to={href} className={classes} aria-label={ariaLabel}>
+        {body}
+      </Link>
+    ) : onClick !== undefined ? (
+      <button type="button" className={classes} aria-label={ariaLabel} onClick={onClick}>
+        {body}
+      </button>
+    ) : (
+      <div className={classes}>{body}</div>
+    );
+
+  if (leading === undefined) return <li className="list-row-item">{control}</li>;
   return (
-    <li className="list-row-item">
-      {href !== undefined ? (
-        <Link to={href} className={classes} aria-label={ariaLabel}>
-          {body}
-        </Link>
-      ) : onClick !== undefined ? (
-        <button type="button" className={classes} aria-label={ariaLabel} onClick={onClick}>
-          {body}
-        </button>
-      ) : (
-        <div className={classes}>{body}</div>
-      )}
+    <li className="list-row-item list-row-item-leading">
+      <span className="list-row-leading">{leading}</span>
+      {control}
     </li>
   );
 }
@@ -125,6 +138,7 @@ export function ResponsiveList<T>({
   empty,
   stackBelow = "md",
 }: ResponsiveListProps<T>) {
+  const { t } = useTranslation();
   const compact = useCompactScreen();
   // `lg` is undefined before the first media-query tick: that counts as
   // stacked, like `useCompactScreen`, so a phone never flashes the table.
@@ -132,7 +146,7 @@ export function ResponsiveList<T>({
   const stacked =
     stackBelow === "xl" ? !screens.xl : stackBelow === "lg" ? !screens.lg : compact;
   if (isLoading) return <>{loading}</>;
-  if (items.length === 0) return <>{empty ?? <EmptyState title="Nada por aqui ainda" />}</>;
+  if (items.length === 0) return <>{empty ?? <EmptyState title={t("nothingHereYet")} />}</>;
   if (!stacked) return <>{wide}</>;
   return (
     <ul className="list-rows" aria-label={label}>

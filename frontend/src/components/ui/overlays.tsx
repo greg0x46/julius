@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n/context";
 import { FeedbackContext, type Confirm } from "./feedbackContext";
 import {
   cloneElement,
@@ -5,6 +6,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -51,6 +53,7 @@ export function Drawer({
   push?: boolean;
   styles?: { body?: CSSProperties };
 }) {
+  const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const pressedBackdrop = useRef(false);
@@ -107,7 +110,7 @@ export function Drawer({
           </div>
           {extra}
           {closable && (
-            <Button type="text" aria-label="Fechar" onClick={onClose}>
+            <Button type="text" aria-label={t("close")} onClick={onClose}>
               ×
             </Button>
           )}
@@ -382,6 +385,7 @@ function ConfirmDialog({
   options: Confirm;
   close: () => void;
 }) {
+  const { t } = useTranslation();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   return (
@@ -394,7 +398,7 @@ function ConfirmDialog({
       footer={
         <>
           <Button disabled={pending} onClick={close}>
-            {options.cancelText ?? "Cancelar"}
+            {options.cancelText ?? t("cancel")}
           </Button>
           <Button
             type="primary"
@@ -412,14 +416,14 @@ function ConfirmDialog({
               }
             }}
           >
-            {options.okText ?? "Confirmar"}
+            {options.okText ?? t("confirm")}
           </Button>
         </>
       }
     >
       {options.content}
       {failed && (
-        <p role="alert">Não foi possível concluir. Tente novamente.</p>
+        <p role="alert">{t("actionFailed")}</p>
       )}
     </Drawer>
   );
@@ -448,29 +452,33 @@ export function FeedbackProvider({
     const pending = timers.current;
     return () => pending.forEach(clearTimeout);
   }, []);
-  const notify = (
-    type: string,
-    { content, duration }: { content: string; duration: number },
-  ) => {
-    const id = serial.current++;
-    setMessages((items) => [...items, { id, text: content, type }]);
-    const timer = setTimeout(() => {
-      setMessages((items) => items.filter((item) => item.id !== id));
-      timers.current.delete(timer);
-    }, duration * 1000);
-    timers.current.add(timer);
-  };
+  // The context value must stay referentially stable: consumers list the
+  // feedback API in effect dependencies, and every toast re-renders this
+  // provider, so a fresh object per render would re-fire them in a loop.
+  const api = useMemo(() => {
+    const notify = (
+      type: string,
+      { content, duration }: { content: string; duration: number },
+    ) => {
+      const id = serial.current++;
+      setMessages((items) => [...items, { id, text: content, type }]);
+      const timer = setTimeout(() => {
+        setMessages((items) => items.filter((item) => item.id !== id));
+        timers.current.delete(timer);
+      }, duration * 1000);
+      timers.current.add(timer);
+    };
+    return {
+      modal: { confirm: setConfirmation },
+      message: {
+        success: (options: { content: string; duration: number }) => notify("success", options),
+        error: (options: { content: string; duration: number }) => notify("error", options),
+        info: (options: { content: string; duration: number }) => notify("info", options),
+      },
+    };
+  }, []);
   return (
-    <FeedbackContext.Provider
-      value={{
-        modal: { confirm: setConfirmation },
-        message: {
-          success: (options) => notify("success", options),
-          error: (options) => notify("error", options),
-          info: (options) => notify("info", options),
-        },
-      }}
-    >
+    <FeedbackContext.Provider value={api}>
       {children}
       {createPortal(
         <div ref={toasts} popover="manual" className="ui-messages">

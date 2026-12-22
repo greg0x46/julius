@@ -25,7 +25,7 @@ func legacyFixture(t *testing.T) (*sql.DB, string) {
 	}
 	conn.SetMaxOpenConns(1)
 	t.Cleanup(func() { conn.Close() })
-	schema, err := os.ReadFile("../../.specs/reorganizacao-schema/legado-sqlite.sql")
+	schema, err := os.ReadFile("../../docs/development/schema/legacy-sqlite.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestConversionKindsCoverBaseline(t *testing.T) {
 		if err := rows.Scan(&table, &col, &kind); err != nil {
 			t.Fatal(err)
 		}
-		if expected := kinds[kind]; expected != "" && table != "goose_db_version" && table != "goals" && table != "oauth_grants" {
+		if expected := kinds[kind]; expected != "" && table != "goose_db_version" && table != "goals" && table != "oauth_clients" && table != "oauth_grants" && table != "mcp_authorizations" && table != "recurrence_suggestion_decisions" && table != "manual_investment_movements" {
 			key := table + "." + col
 			seen[key] = true
 			if columnKinds[key] != expected {

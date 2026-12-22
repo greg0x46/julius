@@ -4,6 +4,132 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.21.2 — 2026-12-22
+
+### Fixes
+
+- **deps:** Bump modernc.org/sqlite
+- **deps:** Bump react-router-dom
+
+## v0.21.1 — 2026-12-22
+
+### Fixes
+
+- **deps:** Bump react-router-dom to 7.18.6 and react-query to 5.108.1
+- **deps:** Bump Go dependencies
+
+## v0.21.0 — 2026-12-22
+
+### Features
+
+- **investments:** Record manual movements for provider holdings ([#242](https://github.com/greg0x46/julius/pull/242))
+
+## v0.20.4 — 2026-11-09
+
+### Fixes
+
+- **deps:** Bump pgx to 5.12.0 and sqlite to 1.61.1 ([#237](https://github.com/greg0x46/julius/pull/237))
+- **deps:** Bump @tanstack/react-query to 5.106.1 ([#238](https://github.com/greg0x46/julius/pull/238))
+- **deps:** Bump Go to 1.26.12 (standard library security fixes)
+- **networth:** Assign evening movements to the right day of the wealth history
+
+## v0.20.3 — 2026-11-07
+
+### Fixes
+
+- **ui:** Stop toast loop and size toasts on mobile ([#235](https://github.com/greg0x46/julius/pull/235))
+
+## v0.20.2 — 2026-11-06
+
+### Fixes
+
+- **sync:** Drop pending transactions the provider withdraws ([#233](https://github.com/greg0x46/julius/pull/233))
+
+## v0.20.1 — 2026-11-03
+
+### Fixes
+
+- **deps:** Bump the npm-production-minor-patch group in /frontend with 2 updates ([#230](https://github.com/greg0x46/julius/pull/230))
+
+## v0.20.0 — 2026-11-02
+
+### Features
+
+- **recurrences:** Detect recurring transactions from history ([#223](https://github.com/greg0x46/julius/pull/223))
+- **recurrences:** Generate and validate reconciliation rule suggestions ([#224](https://github.com/greg0x46/julius/pull/224))
+- **recurrences:** Review and create suggested recurring commitments ([#225](https://github.com/greg0x46/julius/pull/225))
+- **settings:** Move language selector to general settings ([#226](https://github.com/greg0x46/julius/pull/226))
+
+### Fixes
+
+- **ui:** Keep the password show/hide label on one line ([#227](https://github.com/greg0x46/julius/pull/227))
+- **recurrences:** Make the discovery review obvious and date card recurrences on the bill ([#228](https://github.com/greg0x46/julius/pull/228))
+
+## v0.19.0 — 2026-11-01
+
+### Features
+
+- **frontend:** Translate the interface to English with a language selector ([#218](https://github.com/greg0x46/julius/pull/218))
+
+## v0.18.0 — 2026-10-31
+
+### Features
+
+- **settings:** Add configurable timezone and harden auth, input limits and headers ([#216](https://github.com/greg0x46/julius/pull/216))
+
+## v0.17.3 — 2026-10-30
+
+### Fixes
+
+- **mcp:** Omit empty $defs from write tool input schemas ([#213](https://github.com/greg0x46/julius/pull/213))
+
+## v0.17.2 — 2026-10-29
+
+### Fixes
+
+- **mcp:** Send the public origin on the OAuth consent form
+
+## v0.17.1 — 2026-10-29
+
+### Fixes
+
+- **mcp:** Accept refresh_token in OAuth client registration ([#208](https://github.com/greg0x46/julius/pull/208))
+
+## v0.17.0 — 2026-10-29
+
+### Features
+
+- **settings:** Manage MCP authorizations, scopes and revocation ([#178](https://github.com/greg0x46/julius/pull/178))
+- **mcp:** Expose core financial read tools ([#179](https://github.com/greg0x46/julius/pull/179))
+- **mcp:** Manage manual accounts, transfers and payables ([#186](https://github.com/greg0x46/julius/pull/186))
+- **observability:** Add structured HTTP access logs and security events ([#200](https://github.com/greg0x46/julius/pull/200))
+
+### Fixes
+
+- **home:** Do not count future inflows as spendable in the daily allowance ([#189](https://github.com/greg0x46/julius/pull/189))
+
+## v0.16.0 — 2026-10-28
+
+### Features
+
+- **mcp:** Manage goals, scenarios and recurring commitments ([#184](https://github.com/greg0x46/julius/pull/184))
+- **mcp:** Manage investment positions and operations ([#185](https://github.com/greg0x46/julius/pull/185))
+- **mcp:** Expose guarded sync and operational tools ([#187](https://github.com/greg0x46/julius/pull/187))
+
+## v0.15.0 — 2026-10-28
+
+### Features
+
+- **mcp:** Add optional, provider-agnostic MCP server ([#175](https://github.com/greg0x46/julius/pull/175))
+- **home:** Add an allowance hero, forecast warnings and context cards ([#176](https://github.com/greg0x46/julius/pull/176))
+- **mcp:** Add standard OAuth authorization for MCP clients ([#177](https://github.com/greg0x46/julius/pull/177))
+- **mcp:** Expose goals, investments, net worth and projection reads ([#180](https://github.com/greg0x46/julius/pull/180))
+- **mcp:** Support safe transaction and categorization writes ([#182](https://github.com/greg0x46/julius/pull/182))
+
+### Fixes
+
+- **frontend:** Fix stale data, overlays, period navigator and layout issues ([#174](https://github.com/greg0x46/julius/pull/174))
+
 ## v0.14.1 — 2026-10-27
 
 ### Fixes

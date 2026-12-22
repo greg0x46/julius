@@ -23,7 +23,8 @@ import (
 // through today, oldest first. That is as far back as cash can be rebuilt:
 // before it the balances are not known, and holding them flat would invent a
 // figure, so investments older than the first transaction are not plotted. It
-// is derived on every call and stores nothing. Today is Compute; each earlier
+// is derived on every call and stores nothing. It reaches back at most
+// dates.MaxSpanDays. Today is Compute; each earlier
 // day is rebuilt from the same sources:
 //
 //   - Cash: today's native balances walked backward, reversing every real
@@ -33,6 +34,8 @@ import (
 //
 // Liabilities and future bills are not part of wealth, so nothing else is
 // reconstructed.
+//
+// Days are calendar days in today's own location, past ones included.
 func Series(ctx context.Context, q Querier, today time.Time) ([]Point, error) {
 	return SeriesWith(ctx, q, today, exchange.New(q, nil))
 }
@@ -61,7 +64,8 @@ func SeriesWith(ctx context.Context, q Querier, today time.Time, rates valuation
 	}
 	live := Point{Day: todayDay, Status: statusOf(valued), Breakdown: breakdown, Valuation: &valued.Metadata}
 
-	start, ok, err := earliestCashTransactionDay(ctx, q)
+	loc := today.Location()
+	start, ok, err := earliestCashTransactionDay(ctx, q, loc)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +73,9 @@ func SeriesWith(ctx context.Context, q Querier, today time.Time, rates valuation
 	if !ok || start.After(yesterday) {
 		return []Point{live}, nil
 	}
+	// A stray old date (a mistyped year) must not stretch the series: it never
+	// reaches back more than dates.MaxSpanDays from today.
+	start = dates.ClampSpanStart(start, todayDay)
 
 	currentCash, err := transactions.CashOnHandByCurrency(ctx, q, nil)
 	if err != nil {
@@ -94,7 +101,7 @@ func SeriesWith(ctx context.Context, q Querier, today time.Time, rates valuation
 	runningDelta := money.Balances{}
 	unreconstructable := false
 	for d := yesterday; !d.Before(start); d = d.AddDate(0, 0, -1) {
-		dayEnd := d.AddDate(0, 0, 1)
+		dayEnd := time.Date(d.Year(), d.Month(), d.Day()+1, 0, 0, 0, 0, loc)
 		for idx < len(deltas) && !deltas[idx].occurredAt.Before(dayEnd) {
 			if deltas[idx].unreconstructable {
 				unreconstructable = true
@@ -315,7 +322,7 @@ func decimalFromNullString(value sql.NullString) (*decimal.Decimal, error) {
 // cashDeltasDescending does — they answer nothing about how far back
 // Pluggy's own coverage reaches. ok is false when there is no such
 // transaction at all.
-func earliestCashTransactionDay(ctx context.Context, q Querier) (day time.Time, ok bool, err error) {
+func earliestCashTransactionDay(ctx context.Context, q Querier, loc *time.Location) (day time.Time, ok bool, err error) {
 	var raw sql.NullString
 	err = q.QueryRowContext(ctx, `
 		SELECT MIN(occurred_at) FROM (SELECT ft.occurred_at
@@ -332,5 +339,5 @@ func earliestCashTransactionDay(ctx context.Context, q Querier) (day time.Time, 
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	return dates.Day(earliest.UTC()), true, nil
+	return dates.Day(earliest.In(loc)), true, nil
 }

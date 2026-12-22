@@ -2,16 +2,23 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/greg0x46/julius/internal/auth"
+	"github.com/greg0x46/julius/internal/httplog"
 	"github.com/greg0x46/julius/internal/settings"
 )
+
+// errNoCookie is auth.ErrSession for a request that carried no session cookie.
+var errNoCookie = fmt.Errorf("%w (no cookie)", auth.ErrSession)
 
 type identityKey struct{}
 type authenticationEnabledKey struct{}
@@ -20,37 +27,16 @@ type identity struct {
 	Token string
 }
 type authAPI struct {
-	store    *auth.Store
-	config   auth.Config
-	mu       sync.Mutex
-	window   time.Time
-	total    int
-	attempts map[string]int
-	hashing  chan struct{}
+	store  *auth.Store
+	config auth.Config
+	// Budgets of failed credential checks only; successes never spend them.
+	logins    *auth.Limiter // per normalized e-mail, plus a global backstop
+	passwords *auth.Limiter // per session, so only its holder can exhaust it
+	hashing   chan struct{}
 }
 
 func newAuthAPI(store *auth.Store, config auth.Config) *authAPI {
-	return &authAPI{store: store, config: config, attempts: make(map[string]int), hashing: make(chan struct{}, 1)}
-}
-func (a *authAPI) limited(email string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	now := time.Now()
-	if now.Sub(a.window) >= time.Minute {
-		a.window = now
-		a.total = 0
-		clear(a.attempts)
-	}
-	if a.total >= 30 {
-		return true
-	}
-	a.total++
-	email = auth.NormalizeEmail(email)
-	if a.attempts[email] >= 5 {
-		return true
-	}
-	a.attempts[email]++
-	return false
+	return &authAPI{store: store, config: config, logins: auth.NewLimiter(5, 30), passwords: auth.NewLimiter(5, 30), hashing: make(chan struct{}, 1)}
 }
 func (a *authAPI) cookieName() string {
 	if a.config.Secure() {
@@ -70,7 +56,7 @@ func (a *authAPI) setCookie(w http.ResponseWriter, token string) {
 func (a *authAPI) identity(r *http.Request) (identity, error) {
 	cookie, err := r.Cookie(a.cookieName())
 	if err != nil {
-		return identity{}, auth.ErrSession
+		return identity{}, errNoCookie
 	}
 	email, err := a.store.Authenticate(r.Context(), cookie.Value)
 	return identity{Email: email, Token: cookie.Value}, err
@@ -87,16 +73,28 @@ func (a *authAPI) gate(next http.Handler) http.Handler {
 		if !a.config.Demo {
 			var err error
 			if enabled, err = settings.AuthenticationEnabled(r.Context(), a.store.DB); err != nil {
+				httplog.SetError(r.Context(), "auth-config-unavailable", "auth_config_unavailable", "")
 				writeProblem(w, 503, "auth-config-unavailable", "Configuração de autenticação indisponível", "Tente novamente em instantes.")
 				return
 			}
 		}
 		if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" {
-			if r.Header.Get("Origin") != a.config.PublicURL || r.Header.Get("X-Julius-Request") != "1" {
+			if origin := r.Header.Get("Origin"); origin != a.config.PublicURL || r.Header.Get("X-Julius-Request") != "1" {
+				// Categories only: neither header value is logged.
+				reason := "origin_mismatch"
+				switch {
+				case origin == a.config.PublicURL:
+					reason = "request_header_missing"
+				case origin == "":
+					reason = "origin_missing"
+				}
+				httplog.Event(r.Context(), "security.invalid_origin", slog.String("reason", reason))
+				httplog.SetError(r.Context(), "invalid-origin", reason, "")
 				writeProblem(w, 403, "invalid-origin", "Origem da solicitação inválida", "")
 				return
 			}
 			if a.config.Demo && demoBlocked(r) {
+				httplog.SetError(r.Context(), "demo-mode", "demo_blocked", "")
 				writeProblem(w, 403, "demo-mode", "Indisponível na demonstração", "Este recurso fica desativado no ambiente de demonstração.")
 				return
 			}
@@ -106,9 +104,16 @@ func (a *authAPI) gate(next http.Handler) http.Handler {
 		if !public {
 			who, err := a.identity(r)
 			if err != nil {
-				a.authError(w, err)
+				// Infrastructure failures also deny access; the cause is in error_code.
+				typ := httplog.AuthSession
+				if errors.Is(err, errNoCookie) {
+					typ = httplog.AuthNone
+				}
+				httplog.SetAuth(r.Context(), typ, httplog.AuthRejected)
+				a.authError(w, r, err)
 				return
 			}
+			httplog.SetAuth(r.Context(), httplog.AuthSession, httplog.AuthOK)
 			r = r.WithContext(context.WithValue(r.Context(), identityKey{}, who))
 		}
 		next.ServeHTTP(w, r)
@@ -124,11 +129,20 @@ func demoBlocked(r *http.Request) bool {
 	return strings.HasPrefix(p, "/api/auth/") || strings.HasPrefix(p, "/api/settings/") ||
 		p == "/api/sync-runs" || p == "/api/data-sources" || strings.HasPrefix(p, "/api/data-sources/")
 }
-func (a *authAPI) authError(w http.ResponseWriter, err error) {
+func (a *authAPI) authError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, auth.ErrSession) || errors.Is(err, auth.ErrCredentials) {
+		reason := "invalid_session"
+		switch {
+		case errors.Is(err, errNoCookie):
+			reason = "missing_session"
+		case errors.Is(err, auth.ErrCredentials):
+			reason = "invalid_credentials"
+		}
+		httplog.SetError(r.Context(), "unauthorized", reason, "")
 		writeProblem(w, 401, "unauthorized", "Autenticação necessária", "E-mail ou senha incorretos, ou sessão expirada.")
 		return
 	}
+	httplog.SetError(r.Context(), "auth-unavailable", "auth_unavailable", "")
 	writeProblem(w, 503, "auth-unavailable", "Autenticação indisponível", "Tente novamente em instantes.")
 }
 func (a *authAPI) session(w http.ResponseWriter, r *http.Request) {
@@ -142,23 +156,33 @@ func (a *authAPI) session(w http.ResponseWriter, r *http.Request) {
 	}
 	who, err := a.identity(r)
 	if errors.Is(err, auth.ErrSession) {
+		// Expected probe result, not a rejection.
 		writeJSON(w, 200, map[string]any{"authenticated": false, "authentication_enabled": true})
 		return
 	}
 	if err != nil {
-		a.authError(w, err)
+		a.authError(w, r, err)
 		return
 	}
+	httplog.SetAuth(r.Context(), httplog.AuthSession, httplog.AuthOK)
 	writeJSON(w, 200, map[string]any{"authenticated": true, "authentication_enabled": true, "email": who.Email})
 }
-func (a *authAPI) acquire(w http.ResponseWriter, email string) bool {
-	if !a.limited(email) {
+
+// acquire refuses the request while the failure budget for key is spent, then
+// takes the single hashing slot. The caller records a failed credential check
+// with limiter.Record(key) before releasing the slot.
+func (a *authAPI) acquire(w http.ResponseWriter, r *http.Request, limiter *auth.Limiter, key, name string) bool {
+	reason := "window_exceeded"
+	if !limiter.Blocked(key) {
 		select {
 		case a.hashing <- struct{}{}:
 			return true
 		default:
+			name, reason = "auth_hashing_busy", "busy"
 		}
 	}
+	httplog.Event(r.Context(), "security.rate_limited", slog.String("reason", reason), slog.String("limiter", name))
+	httplog.SetError(r.Context(), "too-many-attempts", reason, "")
 	w.Header().Set("Retry-After", "60")
 	writeProblem(w, 429, "too-many-attempts", "Muitas tentativas", "Tente novamente em um minuto.")
 	return false
@@ -177,17 +201,26 @@ func (a *authAPI) login(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 422, "invalid-login", "Solicitação inválida", "")
 		return
 	}
-	if !a.acquire(w, req.Email) {
+	email := auth.NormalizeEmail(req.Email)
+	if !a.acquire(w, r, a.logins, email, "auth_attempts") {
 		return
 	}
 	defer func() { <-a.hashing }()
 	token, err := a.store.Login(r.Context(), req.Email, req.Password)
 	if err != nil {
-		a.authError(w, err)
+		// Only rejected credentials count as a failed login; an unavailable
+		// store is an outage, reported as such by authError.
+		if errors.Is(err, auth.ErrCredentials) {
+			a.logins.Record(email)
+			httplog.SetAuth(r.Context(), httplog.AuthNone, httplog.AuthRejected)
+			httplog.Event(r.Context(), "auth.login.failure", slog.String("reason", "invalid_credentials"))
+		}
+		a.authError(w, r, err)
 		return
 	}
 	a.setCookie(w, token)
-	writeJSON(w, 200, map[string]any{"authenticated": true, "authentication_enabled": true, "email": auth.NormalizeEmail(req.Email)})
+	httplog.Event(r.Context(), "auth.login.success")
+	writeJSON(w, 200, map[string]any{"authenticated": true, "authentication_enabled": true, "email": email})
 }
 func (a *authAPI) logout(w http.ResponseWriter, r *http.Request) {
 	if !r.Context().Value(authenticationEnabledKey{}).(bool) {
@@ -196,9 +229,10 @@ func (a *authAPI) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	who := r.Context().Value(identityKey{}).(identity)
 	if err := a.store.Logout(r.Context(), who.Token); err != nil {
-		a.authError(w, err)
+		a.authError(w, r, err)
 		return
 	}
+	httplog.Event(r.Context(), "auth.logout")
 	a.setCookie(w, "")
 	writeJSON(w, 200, map[string]bool{"authenticated": false, "authentication_enabled": true})
 }
@@ -217,12 +251,19 @@ func (a *authAPI) password(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := r.Context().Value(identityKey{}).(identity)
-	if !a.acquire(w, who.Email) {
+	// Keyed by the session, not the login e-mail: someone who can only guess
+	// at the login form cannot spend this budget.
+	digest := sha256.Sum256([]byte(who.Token))
+	key := hex.EncodeToString(digest[:])
+	if !a.acquire(w, r, a.passwords, key, "auth_password_attempts") {
 		return
 	}
 	defer func() { <-a.hashing }()
 	if err := a.store.ChangePassword(r.Context(), req.CurrentPassword, req.Password); err != nil {
-		a.authError(w, err)
+		if errors.Is(err, auth.ErrCredentials) {
+			a.passwords.Record(key)
+		}
+		a.authError(w, r, err)
 		return
 	}
 	a.setCookie(w, "")

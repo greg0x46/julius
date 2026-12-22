@@ -1,21 +1,14 @@
-# Version updates are integrated through `stage` (the rolling integration
-# branch) like any other change, and reach `main` only inside a release
-# promotion PR. Their squash titles are Conventional Commits that drive the
-# release version:
+# Dependabot PRs target `main`. Their squash titles are Conventional Commits that
+# drive the release version:
 #   - Go modules and npm production dependencies ship in the binary, so they use
 #     `fix(deps)` and produce a patch release;
 #   - npm dev dependencies and workflow actions do not change the binary, so
 #     they use `build(deps-dev)` / `build(ci)` and produce no release.
-#
-# `target-branch` applies to VERSION updates only. Dependabot SECURITY updates
-# are not redirected by it and keep targeting the default branch (`main`); see
-# "Dependabot" in AGENTS.md for the controlled procedure.
 version: 2
 
 updates:
   - package-ecosystem: github-actions
     directory: /
-    target-branch: stage
     schedule:
       interval: weekly
       day: monday
@@ -31,7 +24,6 @@ updates:
 
   - package-ecosystem: gomod
     directory: /
-    target-branch: stage
     schedule:
       interval: weekly
       day: monday
@@ -48,7 +40,6 @@ updates:
 
   - package-ecosystem: npm
     directory: /frontend
-    target-branch: stage
     schedule:
       interval: weekly
       day: monday

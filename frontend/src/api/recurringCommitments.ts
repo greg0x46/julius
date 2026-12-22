@@ -1,3 +1,5 @@
+import { parseRecurrenceSuggestions, parseSuggestionReview, parseSuggestionResults, type SuggestionApproval } from "./contracts/recurrenceSuggestions";
+import { apiMessage } from "../i18n/apiMessage";
 import { apiFetch } from "./transport";
 import {
   parseEligibleTransactionList,
@@ -15,7 +17,7 @@ import {
 } from "./contracts";
 import { ApiError, isAbortError } from "./problems";
 
-const defaultMessage = "Não foi possível salvar a recorrência.";
+const defaultMessage = () => apiMessage("recurrenceSaveFailed");
 
 async function send<T>(
   input: RequestInfo | URL,
@@ -28,7 +30,7 @@ async function send<T>(
     response = await apiFetch(input, init);
   } catch (error) {
     if (isAbortError(error)) throw error;
-    throw new ApiError("transport", defaultMessage);
+    throw new ApiError("transport", defaultMessage());
   }
 
   const contentType = response.headers.get("content-type")?.split(";")[0].trim();
@@ -44,7 +46,7 @@ async function send<T>(
     }
     throw new ApiError(
       response.status === 404 ? "not_found" : response.status === 409 ? "conflict" : "response",
-      problem?.detail ?? problem?.title ?? defaultMessage,
+      problem?.detail ?? problem?.title ?? defaultMessage(),
       problem,
     );
   }
@@ -53,12 +55,12 @@ async function send<T>(
     return undefined as T;
   }
   if (contentType !== "application/json") {
-    throw new ApiError("response", defaultMessage);
+    throw new ApiError("response", defaultMessage());
   }
   try {
     return parser(await response.json());
   } catch {
-    throw new ApiError("response", defaultMessage);
+    throw new ApiError("response", defaultMessage());
   }
 }
 
@@ -197,4 +199,17 @@ export function deleteReconciliation(
     204,
     null,
   );
+}
+
+export function discoverRecurrences(signal?: AbortSignal) {
+  return send("/api/recurrence-suggestions", { method: "GET", signal }, 200, parseRecurrenceSuggestions);
+}
+export function reviewRecurrenceSuggestion(request: Omit<SuggestionApproval, "token" | "acknowledge" | "conditions"> & { conditions?: SuggestionApproval["conditions"] }) {
+  return send("/api/recurrence-suggestions/review", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) }, 200, parseSuggestionReview);
+}
+export function acceptRecurrenceSuggestions(items: SuggestionApproval[]) {
+  return send("/api/recurrence-suggestions/accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }) }, 200, parseSuggestionResults);
+}
+export function dismissRecurrenceSuggestion(key: string) {
+  return send("/api/recurrence-suggestions/dismiss", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }, 204, null);
 }
