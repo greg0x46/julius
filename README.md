@@ -48,7 +48,7 @@ Go with `net/http`, React and TypeScript with Vite and TanStack Query, SQLite or
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md) for development and contribution conventions. Report bugs and discuss changes in [GitHub Issues](https://github.com/greg0x46/julius/issues). Feature pull requests target `stage`.
+Read [AGENTS.md](AGENTS.md) for development and contribution conventions. Report bugs and discuss changes in [GitHub Issues](https://github.com/greg0x46/julius/issues). Pull requests target `main`.
 
 ## Acknowledgments
 

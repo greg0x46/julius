@@ -127,8 +127,8 @@ The authenticated shell (`frontend/src/app/App.tsx`) renders `BuildFooter` once
 through the local `App` shell on every page. Its right-aligned, muted caption
 shows `Julius <build label> · <7-character SHA>` with a link to the full commit
 in GitHub. Missing/invalid SHA omits the separator and link; missing label falls
-back to `dev`. Vite supplies Git/default metadata at build time; CI supplies
-`stage` or the selected release tag and exact SHA. There is no metadata API or
+back to `dev`. Vite supplies Git/default metadata at build time; the release
+job supplies the release tag and exact SHA. There is no metadata API or
 GitHub lookup. The footer stays in document flow, includes bottom safe-area
 padding, and reserves room on mobile pages with a fixed bottom action bar.
 

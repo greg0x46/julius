@@ -4,6 +4,20 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.21.2 — 2026-12-22
+
+### Fixes
+
+- **deps:** Bump modernc.org/sqlite
+- **deps:** Bump react-router-dom
+
+## v0.21.1 — 2026-12-22
+
+### Fixes
+
+- **deps:** Bump react-router-dom to 7.18.6 and react-query to 5.108.1
+- **deps:** Bump Go dependencies
+
 ## v0.21.0 — 2026-12-22
 
 ### Features

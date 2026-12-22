@@ -1,6 +1,6 @@
 <!--
-PRs go to `stage` (the integration branch), not `main`. The PR title becomes the squash commit message and
-drives the release version, so it must be a Conventional Commit: `feat(scope): ...`, `fix: ...`, `perf: ...`,
+PRs are optional and target `main`. Squash them: the PR title (or the subject of a single commit) becomes
+the commit message and drives the release version, so it must be a Conventional Commit: `feat(scope): ...`, `fix: ...`, `perf: ...`,
 `docs: ...`. Keep the headings and bold labels below as they are; replace the guidance with real content.
 -->
 
@@ -31,5 +31,5 @@ drives the release version, so it must be a Conventional Commit: `feat(scope): .
 
 ## Related issue
 
-Refs #N
-<!-- Replace N with the issue number. Use "Refs", never "Closes/Fixes": the issue is closed by the release PR that ships this change. -->
+Closes #N
+<!-- Replace N with the issue number, or use "Refs #N" if this change does not finish it. -->
