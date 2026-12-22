@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.24.1 — 2026-12-22
+
+### Fixes
+
+- **ui:** Make period navigation and button states easier to see
+
 ## v0.24.0 — 2026-12-22
 
 ### Features
