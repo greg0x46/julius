@@ -34,6 +34,8 @@ import (
 //
 // Liabilities and future bills are not part of wealth, so nothing else is
 // reconstructed.
+//
+// Days are calendar days in today's own location, past ones included.
 func Series(ctx context.Context, q Querier, today time.Time) ([]Point, error) {
 	return SeriesWith(ctx, q, today, exchange.New(q, nil))
 }
@@ -62,7 +64,8 @@ func SeriesWith(ctx context.Context, q Querier, today time.Time, rates valuation
 	}
 	live := Point{Day: todayDay, Status: statusOf(valued), Breakdown: breakdown, Valuation: &valued.Metadata}
 
-	start, ok, err := earliestCashTransactionDay(ctx, q)
+	loc := today.Location()
+	start, ok, err := earliestCashTransactionDay(ctx, q, loc)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +101,7 @@ func SeriesWith(ctx context.Context, q Querier, today time.Time, rates valuation
 	runningDelta := money.Balances{}
 	unreconstructable := false
 	for d := yesterday; !d.Before(start); d = d.AddDate(0, 0, -1) {
-		dayEnd := d.AddDate(0, 0, 1)
+		dayEnd := time.Date(d.Year(), d.Month(), d.Day()+1, 0, 0, 0, 0, loc)
 		for idx < len(deltas) && !deltas[idx].occurredAt.Before(dayEnd) {
 			if deltas[idx].unreconstructable {
 				unreconstructable = true
@@ -319,7 +322,7 @@ func decimalFromNullString(value sql.NullString) (*decimal.Decimal, error) {
 // cashDeltasDescending does — they answer nothing about how far back
 // Pluggy's own coverage reaches. ok is false when there is no such
 // transaction at all.
-func earliestCashTransactionDay(ctx context.Context, q Querier) (day time.Time, ok bool, err error) {
+func earliestCashTransactionDay(ctx context.Context, q Querier, loc *time.Location) (day time.Time, ok bool, err error) {
 	var raw sql.NullString
 	err = q.QueryRowContext(ctx, `
 		SELECT MIN(occurred_at) FROM (SELECT ft.occurred_at
@@ -336,5 +339,5 @@ func earliestCashTransactionDay(ctx context.Context, q Querier) (day time.Time, 
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	return dates.Day(earliest.UTC()), true, nil
+	return dates.Day(earliest.In(loc)), true, nil
 }

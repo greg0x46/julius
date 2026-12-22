@@ -443,3 +443,28 @@ func TestSeriesReachesBackAtMostTheSpanCap(t *testing.T) {
 	}
 	assertDecimalEqual(t, "cash before the credit", before.Breakdown.CashBalance, "950")
 }
+
+// TestSeriesCutsPastDaysInTodaysZone: 22:00 in Sao Paulo is already the next
+// day in UTC, but the movement belongs to the local day.
+func TestSeriesCutsPastDaysInTodaysZone(t *testing.T) {
+	loc, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	account := f.addAccount("BANK", "100")
+	at := func(day, hour int) time.Time { return time.Date(2024, 6, day, hour, 0, 0, 0, loc) }
+	f.addTransaction(account, at(10, 22), "30", "CREDIT")
+	f.addTransaction(account, at(12, 22), "20", "CREDIT")
+
+	points := f.series(at(14, 22), nil)
+	if len(points) != 5 {
+		t.Fatalf("got %d points, want 5 (June 10 to 14)", len(points))
+	}
+	for i, want := range []string{"80", "80", "100", "100", "100"} {
+		if got := points[i].Day.Format(time.DateOnly); got != at(10+i, 0).Format(time.DateOnly) {
+			t.Errorf("point %d is %s", i, got)
+		}
+		assertDecimalEqual(t, points[i].Day.Format(time.DateOnly), points[i].Breakdown.CashBalance, want)
+	}
+}
