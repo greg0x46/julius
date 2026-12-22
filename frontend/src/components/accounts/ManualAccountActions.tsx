@@ -1,5 +1,5 @@
 import { useTranslation } from "../../i18n/context";
-import { Alert, Button, Popconfirm, Space } from "../ui";
+import { Alert, Button, Popconfirm } from "../ui";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -22,14 +22,12 @@ export function ManualAccountActions({ account }: { account: Account }) {
     <>
       {archived && <Alert type="info" showIcon message={t("archivedAccountNotice")} />}
       {mutation.isError && <Alert type="error" showIcon message={mutation.error.message} />}
-      <Space wrap style={{ marginBlock: 16 }}>
-        <Button onClick={() => setForm("edit")}>{t("editAccount")}</Button>
-        {!archived && <Button onClick={() => setForm("adjust")}>{t("adjustBalance")}</Button>}
-        {archived ? <Button loading={mutation.isPending} onClick={() => mutation.mutate()}>{t("reactivateAccount")}</Button> :
-          <Popconfirm title={t("archiveAccountQuestion")} description={t("archiveAccountHint")} okText={t("archive")} cancelText={t("cancel")} onConfirm={() => mutation.mutateAsync()}>
-            <Button loading={mutation.isPending}>{t("archiveAccount")}</Button>
-          </Popconfirm>}
-      </Space>
+      <Button onClick={() => setForm("edit")}>{t("editAccount")}</Button>
+      {!archived && <Button onClick={() => setForm("adjust")}>{t("adjustBalance")}</Button>}
+      {archived ? <Button loading={mutation.isPending} onClick={() => mutation.mutate()}>{t("reactivateAccount")}</Button> :
+        <Popconfirm title={t("archiveAccountQuestion")} description={t("archiveAccountHint")} okText={t("archive")} cancelText={t("cancel")} onConfirm={() => mutation.mutateAsync()}>
+          <Button loading={mutation.isPending}>{t("archiveAccount")}</Button>
+        </Popconfirm>}
       {form && <ManualAccountForm key={form} account={account} adjusting={form === "adjust"} onClose={() => setForm(null)} onSaved={() => setForm(null)} />}
     </>
   );

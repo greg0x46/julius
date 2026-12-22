@@ -10,6 +10,10 @@ import { formatDate } from "../../presentation/dates";
 import { useConfirm } from "../shared/useConfirm";
 import { useFeedback } from "../shared/useFeedback";
 import { Alert, Button } from "../ui";
+import {
+  BankOutlined, DeleteOutlined, FundOutlined, LinkOutlined, RedoOutlined,
+  RightOutlined, SwapOutlined, TransactionOutlined, WalletOutlined, WarningOutlined,
+} from "../ui/icons";
 
 function blockerPath(blocker: AccountDeletionBlocker, accountId: string): string {
   switch (blocker.kind) {
@@ -27,6 +31,13 @@ const blockerLabel = {
   investment_account: "deleteAccountBlockedByInvestmentAccount",
   recurring_commitment: "deleteAccountBlockedByRecurrence",
 } as const;
+
+const linkedEffects = [
+  ["adjustments", WalletOutlined, "deleteAccountOneAdjustment", "deleteAccountAdjustments"],
+  ["transfers", SwapOutlined, "deleteAccountOneTransfer", "deleteAccountTransfers"],
+  ["payable_links", LinkOutlined, "deleteAccountOnePayment", "deleteAccountPayableLinks"],
+  ["reconciliations", RedoOutlined, "deleteAccountOneOccurrence", "deleteAccountReconciliations"],
+] as const;
 
 /** Deletes a manual or file account: reads what goes first, then asks. */
 export function DeleteAccountAction({ account }: { account: Account }) {
@@ -48,18 +59,29 @@ export function DeleteAccountAction({ account }: { account: Account }) {
     },
   });
   const effects = (plan: AccountDeletion) => (
-    <>
-      <p>{t("deleteAccountName", { name })}</p>
+    <div className="account-delete-review">
+      <div className="account-delete-identity">
+        <BankOutlined aria-hidden="true" />
+        <strong>{plan.name || name}</strong>
+      </div>
       <ul>
-        <li>{plan.transactions === 1 ? t("deleteAccountOneTransaction") : t("deleteAccountTransactions", { count: plan.transactions })}</li>
-        <li>{t("deleteAccountBalance")}</li>
-        {plan.adjustments > 0 && <li>{t("deleteAccountAdjustments", { count: plan.adjustments })}</li>}
-        {plan.transfers > 0 && <li>{t("deleteAccountTransfers", { count: plan.transfers })}</li>}
-        {plan.payable_links > 0 && <li>{t("deleteAccountPayableLinks", { count: plan.payable_links })}</li>}
-        {plan.reconciliations > 0 && <li>{t("deleteAccountReconciliations", { count: plan.reconciliations })}</li>}
+        <li>
+          <TransactionOutlined aria-hidden="true" />
+          {plan.transactions === 1 ? t("deleteAccountOneTransaction") : t("deleteAccountTransactions", { count: plan.transactions })}
+        </li>
+        <li><FundOutlined aria-hidden="true" />{t("deleteAccountBalance")}</li>
+        {linkedEffects.map(([field, Icon, one, many]) => {
+          const count = plan[field];
+          return count > 0 && (
+            <li key={field}>
+              <Icon aria-hidden="true" />
+              {t(count === 1 ? one : many, { count })}
+            </li>
+          );
+        })}
       </ul>
-      <p>{t("irreversibleAction")}</p>
-    </>
+      <p><WarningOutlined aria-hidden="true" />{t("irreversibleAction")}</p>
+    </div>
   );
   const planning = useMutation({ mutationFn: () => getAccountDeletion(account.id) });
   const ask = (plan: AccountDeletion) => {
@@ -77,33 +99,49 @@ export function DeleteAccountAction({ account }: { account: Account }) {
   const blockers = planning.data?.blockers ?? [];
   const error = removal.error ?? planning.error;
   return (
-    <div style={{ marginBlock: 16 }}>
-      {error && <Alert type="error" showIcon message={error.message} />}
-      {blockers.length > 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          message={t("deleteAccountBlocked")}
-          description={
-            <ul>
-              {blockers.map((blocker) => (
-                <li key={`${blocker.kind}-${blocker.id}`}>
-                  {t(blockerLabel[blocker.kind])}{" "}
-                  <Link to={blockerPath(blocker, account.id)}>{blocker.name || t("descriptionNotProvided")}</Link>
-                  {blocker.occurred_at && ` · ${formatDate(blocker.occurred_at, timezone, language)}`}
-                </li>
-              ))}
-            </ul>
-          }
-        />
+    <>
+      {account.origin !== "manual" && (
+        <span className="account-delete-hint">{t("deleteAccountReviewHint")}</span>
       )}
-      <Button danger loading={planning.isPending || removal.isPending} onClick={() => {
-        removal.reset();
-        // Passed here, not to useMutation: this one is dropped if the page is left.
-        planning.mutate(undefined, { onSuccess: ask });
-      }}>
+      <Button
+        className="account-delete-trigger"
+        danger
+        icon={<DeleteOutlined aria-hidden="true" />}
+        loading={planning.isPending || removal.isPending}
+        onClick={() => {
+          removal.reset();
+          // Drop the callback if the user leaves while the plan is loading.
+          planning.mutate(undefined, { onSuccess: ask });
+        }}
+      >
         {t("deleteFinancialAccount")}
       </Button>
-    </div>
+      {error && <Alert type="error" showIcon message={error.message} />}
+      {blockers.length > 0 && (
+        <div className="account-delete-blockers" role="status">
+          <strong><LinkOutlined aria-hidden="true" />{t("deleteAccountBlocked")}</strong>
+          <ul>
+            {blockers.map((blocker) => {
+              const label = blocker.name || t("descriptionNotProvided");
+              const descriptionId = `blocker-${blocker.kind}-${blocker.id}`;
+              return (
+                <li key={`${blocker.kind}-${blocker.id}`}>
+                  <Link to={blockerPath(blocker, account.id)} aria-label={label} aria-describedby={descriptionId}>
+                    <span>
+                      {label}
+                      <small id={descriptionId}>
+                        {t(blockerLabel[blocker.kind])}
+                        {blocker.occurred_at && ` · ${formatDate(blocker.occurred_at, timezone, language)}`}
+                      </small>
+                    </span>
+                    <RightOutlined aria-hidden="true" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }

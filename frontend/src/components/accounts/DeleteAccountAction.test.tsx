@@ -49,12 +49,33 @@ describe("deleting an account", () => {
     expect(dialog).toHaveTextContent("Cartão antigo");
     expect(dialog).toHaveTextContent("12 transações saem da lista e dos totais.");
     expect(dialog).toHaveTextContent("O saldo sai do patrimônio");
-    expect(dialog).toHaveTextContent("Transferências desfeitas: 1.");
-    expect(dialog).not.toHaveTextContent("Pagamentos desvinculados");
+    expect(dialog).toHaveTextContent("1 transferência será desfeita.");
+    expect(dialog).not.toHaveTextContent("pagamento");
     expect(api.deleteAccount).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Excluir conta" }));
     expect(await screen.findByText("Lista de contas")).toBeVisible();
     expect(api.deleteAccount).toHaveBeenCalledWith(account.id);
+  });
+
+  it("reviews the current account and its links without deleting on cancel", async () => {
+    vi.mocked(api.getAccountDeletion).mockResolvedValue({
+      ...plan, name: "Conta da viagem", transactions: 1, adjustments: 1,
+      transfers: 0, payable_links: 2, reconciliations: 1,
+    });
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Excluir conta" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Conta da viagem");
+    expect(dialog).toHaveTextContent("1 transação sai");
+    expect(dialog).toHaveTextContent("1 ajuste de saldo será removido");
+    expect(dialog).toHaveTextContent("2 pagamentos serão desvinculados");
+    expect(dialog).toHaveTextContent("1 ocorrência de recorrência será desvinculada");
+    expect(dialog).not.toHaveTextContent("transferência");
+    expect(dialog).toHaveTextContent("Esta ação não pode ser desfeita.");
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.deleteAccount).not.toHaveBeenCalled();
   });
 
   it("shows where each blocking link is undone instead of asking", async () => {

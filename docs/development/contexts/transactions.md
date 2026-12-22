@@ -299,8 +299,9 @@ the posted one, so the movement still counts once
 - `/contas-e-cartoes` + `/contas-e-cartoes/:id` — native balance rows,
   "Nova conta" drawer (name, currency, opening balance), and manual-only edit,
   signed balance-adjustment, archive/reactivate actions on detail. Manual and
-  file accounts also have "Excluir conta" (`DeleteAccountAction`): it lists the
-  effects before confirming, or links to each blocker. The detail
+  file accounts show "Excluir conta" (`DeleteAccountAction`) in the balance card.
+  The confirmation lists the affected records and names the account. Blocked
+  deletions show links to each dependency in the card instead. The detail
   displays opening balance and locks its currency/initial fields after activity.
   Drawers fill compact screens. Manual transaction amount labels follow the
   selected account currency; archived accounts leave the account selector.

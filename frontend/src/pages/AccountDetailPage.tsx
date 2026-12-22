@@ -93,14 +93,19 @@ function ValidAccountDetail({ id }: { id: string }) {
     >
       {(snapshot) => (
         <>
-          <AccountSummary
-            account={snapshot}
-            onSaveClosingDay={account.setClosingDay}
-            savingClosingDay={account.savingClosingDay}
-          />
-
-          <ManualAccountActions account={snapshot} />
-          <DeleteAccountAction account={snapshot} />
+          <div className="section account-overview">
+            <AccountSummary
+              account={snapshot}
+              onSaveClosingDay={account.setClosingDay}
+              savingClosingDay={account.savingClosingDay}
+            />
+            {(snapshot.origin === "manual" || snapshot.deletable) && (
+              <div className="account-actions">
+                <ManualAccountActions account={snapshot} />
+                <DeleteAccountAction key={snapshot.id} account={snapshot} />
+              </div>
+            )}
+          </div>
           {snapshot.account_type === "CREDIT" && (
             <>
               <AccountBillsTable
