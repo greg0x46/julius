@@ -20,6 +20,7 @@ export interface CreateActionOption {
 }
 
 interface CreateActionMenuProps {
+  dialog?: boolean;
   /** The trigger's own label, e.g. "Nova pendência" — one thing that groups the options. */
   label: string;
   /** What a phone shows on the trigger instead ("Nova"); must be contained in `label`. */
@@ -37,7 +38,7 @@ interface CreateActionMenuProps {
  * The trigger is a `PageAction`, so it sits in the title row and turns
  * compact (icon plus `shortLabel`) on a phone like every other page action.
  */
-export function CreateActionMenu({ label, shortLabel, options }: CreateActionMenuProps) {
+export function CreateActionMenu({ label, shortLabel, options, dialog = false }: CreateActionMenuProps) {
   const compact = useCompactScreen();
   const [open, setOpen] = useState(false);
 
@@ -46,11 +47,11 @@ export function CreateActionMenu({ label, shortLabel, options }: CreateActionMen
       className="create-action-trigger"
       label={label}
       shortLabel={shortLabel}
-      onClick={compact ? () => setOpen(true) : undefined}
+      onClick={compact || dialog ? () => setOpen(true) : undefined}
     />
   );
 
-  if (!compact) {
+  if (!compact && !dialog) {
     const items: ItemType[] = options.map((option) => ({
       key: option.key,
       disabled: option.disabled,
@@ -75,7 +76,7 @@ export function CreateActionMenu({ label, shortLabel, options }: CreateActionMen
     <>
       {trigger}
       <BottomSheet open={open} onClose={() => setOpen(false)} title={label}>
-        <ul className="bottom-sheet-list">
+        <ul className={dialog ? "bottom-sheet-list creation-options" : "bottom-sheet-list"}>
           {options.map((option) => (
             <li key={option.key}>
               <PanelNavRow

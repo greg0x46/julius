@@ -100,3 +100,20 @@ export function selectChartEvents(
       balance: balanceByDate.get(event.date) as string,
     }));
 }
+
+/** Pending cash only. Refunds reduce their bill before selecting outflows. */
+export function upcomingPayments(entries: TimelineEntry[], billLabel: string) {
+  const bills = new Map<string,string[]>();
+  const payments: Pick<TimelineEntry,"date"|"description"|"amount">[] = [];
+  for (const entry of entries) {
+    if (kindOf(entry) === "bill") {
+      const amounts = bills.get(entry.date) ?? [];
+      amounts.push(entry.amount);
+      bills.set(entry.date, amounts);
+    } else if (entry.tier !== "realizado") {
+      payments.push(entry);
+    }
+  }
+  for (const [date,amounts] of bills) payments.push({ date,description:billLabel,amount:sumDecimals(amounts) });
+  return payments.filter(item => compareDecimals(item.amount,"0") < 0).sort((a,b) => a.date.localeCompare(b.date));
+}

@@ -76,11 +76,12 @@ export function TextInput({
   ref,
   ...props
 }: InputProps) {
-  const { t } = useTranslation();
+  const { t, hidden } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const field = (
     <input
       {...props}
+      {...(hidden && props.inputMode === "decimal" ? { type: "password", autoComplete: "off", role: undefined } : {})}
       ref={(node) => {
         input.current = node;
         if (typeof ref === "function") ref(node);

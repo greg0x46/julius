@@ -1,3 +1,4 @@
+import { mask, valuesHidden } from "./privacy";
 import { translate, type Language } from "../i18n/messages";
 import type {
   InvestmentPeriodAssetClass,
@@ -15,6 +16,7 @@ import { multiplyDecimals, roundDecimal } from "./decimal";
  * explicit "+" to positive values (a yield); zero is never signed.
  */
 export function formatRatioPercent(ratio: string, { signed = false, language = "pt-BR" }: { signed?: boolean; language?: Language } = {}): string {
+  if (valuesHidden()) return mask;
   const rounded = roundDecimal(multiplyDecimals(ratio, "100"), 2);
   const negative = rounded.startsWith("-");
   const [integer, fraction] = rounded.replace(/^-/, "").split(".");

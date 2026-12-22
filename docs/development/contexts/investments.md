@@ -549,17 +549,34 @@ fixture (`investment_period`) pins the shape.
 
 ### Page
 
-`/investimentos` (`pages/InvestmentsPage.tsx`) is a single view; there is no
-manual/synced split in the UI (the legacy `/api/investments` listing is no
-longer shown here, only its detail pages, reached from a position's name or
-**Ver detalhes**). The shared `usePeriod()` window is mounted through
-`PeriodNavigator` in the page `context`, like Home and Transações.
+The default portfolio at `/investimentos` links to performance at
+`/investimentos/desempenho` and allocation at `/investimentos/alocacao`.
+Tab links carry `from` and `to` or `period=all`. Account management and
+the three creation actions remain available across tabs. Synced position
+links still open `/investimentos/:id`.
+
+Performance reads up to eight additional period snapshots with the same
+opening date and different closing dates through the portfolio query cache.
+The plot uses `end_value` or cumulative `yield`. Missing samples leave gaps.
+An unbounded start or a single day has no series comparison. Partial history
+disables date comparisons. The change panel shows net contributions and
+yield as signed amounts. The rate comes from the server. The operations
+list filters workspace records by their own date and opens the existing drawer.
+
+Allocation filters the visible positions by class or custody. The denominator
+remains the full valued portfolio. Opening weight uses the group opening
+value divided by the portfolio opening value with decimal arithmetic.
+Closing weight comes from `share`. Their difference is in percentage points.
+Nonpositive bases have no weight. Unavailable positions retain their reason.
+
+The shared `usePeriod()` window is mounted through
+`PeriodNavigator` in the page `context`, like Analysis and Transações.
 `presentation/investmentPeriod.ts#periodRequest` turns it into the request:
 "Todo o período" omits `from` (and ends today); a window that starts after today sends
 nothing and says "Este período ainda não começou". An end in the future is
 sent as is: the server cuts it at today and answers `to_clamped`, which the
 summary states ("Período em andamento"). The window moves the summary and the
-positions together. The page tabs (`PageTabs`) choose how
+positions together. The list controls choose how
 the positions list is grouped: **Classe de ativo** (default), **Custódia** or
 **Sem agrupamento**.
 
@@ -570,8 +587,8 @@ Components (`components/investments/`) and hook:
   (`aria-busy`, dimmed rows). Its query key lives under the `investmentWorkspace`
   root, so every ledger or asset write refreshes it.
 - `InvestmentPeriodView` owns the loading/error states and the list controls:
-  search and **Mostrar encerradas** shape the rows, the tab's grouping is sent to
-  the backend. The section header states how many positions the server measured.
+  search and **Mostrar encerradas** shape the rows, the grouping is sent to
+  the backend.
 - `InvestmentPeriodSummary` shows **Carteira em `to`** (`totals.end_value`),
   Rendimento (`totals.yield` together with `yield_rate`), Aportes, Resgates and
   Custos (only when non-zero). The box carries no explanatory prose: the caveats
@@ -588,7 +605,7 @@ Components (`components/investments/`) and hook:
   reason, never 0%.
 - `InvestmentPositionsPeriod` renders the groups: a table from `xl` up (one
   `<tbody>` per group, the group's subtotal as its first row), stacked rows and
-  collapsible headers below it. Groups start **collapsed**: the header carries the
+  collapsible headers below it. Class groups open by default. Custody groups start collapsed. The header carries the
   subtotal and `share` (the figure with a thin bar, so concentration by class or
   custody reads at a glance), and a toggle expands it to the rows (searching keeps
   matching groups open). Columns: Ativo (ticker and quantity beneath), Classe (with

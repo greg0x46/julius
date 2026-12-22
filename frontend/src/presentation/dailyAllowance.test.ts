@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dailyAllowance } from "./dailyAllowance";
+import { dailyAllowance, simulateExpense } from "./dailyAllowance";
 
 // One point per day, today first.
 const days = (...balances: string[]) => balances.map((balance) => ({ balance }));
@@ -55,4 +55,12 @@ describe("dailyAllowance", () => {
   it("is zero without points", () => {
     expect(dailyAllowance([], rich)).toBe("0.00");
   });
+});
+
+it("simulates a payment against the lowest close and current cash without mutating the base", () => {
+  const base = { starting_balance: "60", points: days("100", "32.02", "999") };
+  expect(simulateExpense(base, "32.03")).toEqual({low:"-0.01",end:"966.97",allowance:"0.00"});
+  expect(simulateExpense(base, "10.01").allowance).toBe("11.00");
+  expect(base.points[1].balance).toBe("32.02");
+  expect(simulateExpense({ ...base, points:days("100","300") }, "50").allowance).toBe("5.00");
 });

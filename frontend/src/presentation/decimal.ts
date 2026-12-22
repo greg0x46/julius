@@ -62,3 +62,14 @@ export function divideDecimalFloor(value: string, divisor: number): string {
   if (part.digits < 0n) throw new RangeError("value must not be negative");
   return text(part.digits * 100n / (10n ** BigInt(part.scale) * BigInt(divisor)), 2);
 }
+
+/** Signed ratio, rounded once at ten decimal places. */
+export function portfolioRatio(part: string, total: string): string | null {
+  const a = scaled(part), b = scaled(total);
+  if (b.digits <= 0n) return null;
+  const magnitude = a.digits < 0n ? -a.digits : a.digits;
+  const numerator = magnitude * 10n ** BigInt(b.scale + 10);
+  const denominator = b.digits * 10n ** BigInt(a.scale);
+  const ratio = (numerator + denominator / 2n) / denominator;
+  return text(a.digits < 0n ? -ratio : ratio, 10);
+}

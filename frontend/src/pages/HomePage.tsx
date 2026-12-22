@@ -13,12 +13,51 @@ import { PeriodNavigator } from "../components/filters/PeriodNavigator";
 import { Page } from "../components/layout";
 import { usePeriod } from "../hooks/usePeriod";
 
+import { useToday } from "../hooks/useToday";
+import { Recent, Upcoming } from "../components/home/CashActivity";
+
 export function HomePage() {
+  const { t, language } = useTranslation();
+  const today = useToday();
+  const period = { from: today.format("YYYY-MM") + "-01", to: today.endOf("month").format("YYYY-MM-DD") };
+  return (
+    <Page
+      title={t("todayView")} className="today-page"
+      context={
+        <time dateTime={today.format("YYYY-MM-DD")}>
+          {today.toDate().toLocaleDateString(language, { weekday: "long", day: "numeric", month: "long" })}
+        </time>
+      }
+    >
+      <div className="dashboard-layout today-grid">
+        <div className="dashboard-area-top home-summary section">
+          <DailyAllowanceCard />
+          <MonthBalancesCard />
+        </div>
+        <div className="dashboard-area-alert">
+          <NegativeBalanceAlert period={period} />
+        </div>
+        <div className="today-column today-main">
+          <ProjectionSummaryCard period={period} />
+          <div className="recent-area"><Recent /></div>
+        </div>
+        <div className="today-column today-side">
+          <div className="upcoming-area"><Upcoming /></div>
+          <PrimaryGoalCard />
+          <NetWorthSummaryCard />
+          <TotalOwedCard />
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+export function AnalysisPage() {
   const { t } = useTranslation();
   const { period, setPeriod, presets } = usePeriod();
   return (
     <Page
-      title={t("home")}
+      title={t("analysisView")}
       compactMobileHeader
       context={
         <PeriodNavigator
@@ -31,31 +70,15 @@ export function HomePage() {
         />
       }
     >
-      {/* Areas, not nesting: the layout names where each block goes (see home.css). */}
-      <div className="dashboard-layout">
-        <div className="dashboard-area-top">
-          <div className="home-summary section">
-            <DailyAllowanceCard />
-            <MonthBalancesCard />
-            <div className="home-summary-period">
-              <PeriodBalanceCard period={period} />
-            </div>
-          </div>
+      <div className="analysis-stack">
+        <div className="section">
+          <PeriodBalanceCard period={period} />
         </div>
-        <div className="dashboard-area-alert">
-          <NegativeBalanceAlert period={period} />
+        <div className="analysis-categories">
+          <SpendingByCategoryCard key={period.from + "-" + period.to} period={period} inspect />
         </div>
-        <div className="dashboard-area-chart">
-          <ProjectionSummaryCard period={period} />
-        </div>
-        <div className="dashboard-area-category">
-          <SpendingByCategoryCard period={period} />
-        </div>
-        <div className="dashboard-area-cards">
-          <NetWorthSummaryCard />
-          <PrimaryGoalCard />
-          <TotalOwedCard />
-        </div>
+        <NegativeBalanceAlert period={period} />
+        <ProjectionSummaryCard period={period} analysis />
       </div>
     </Page>
   );

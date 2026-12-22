@@ -6,13 +6,14 @@
 
 ## What it is
 
-The landing dashboard. One summary card: the daily spending allowance (the page
-hero), today's cash and the projected end-of-month balance beside/under it, then
-the selected period's result, entradas and saídas on a thin line. Each figure
-appears once above the fold. Below: a warning band when the forecast goes negative,
-the balance projection, spending by category, and three cards (wealth, main
-goal, total debt) linking to their screens. The header carries the period
-control. The first three figures read the backend
+Today (`/` or `/hoje`) uses the current month in the configured time zone.
+The summary shows daily allowance, cash now and the month-end projection.
+The chart, alert, upcoming payments, recent transactions, goal, wealth and
+obligations share this screen. Analysis (`/analise`) owns the period picker,
+period totals, category breakdown and transaction preview. Its chart and
+alert follow that window. Category links open the filtered ledger.
+
+The first three figures read the backend
 `Series`. The client selects historical minima with exact decimal comparisons
 and computes the daily allowance (floor, truncation and division over the daily
 balances the server returns). These are deliberate exceptions to "Home never
@@ -131,11 +132,20 @@ job supplies the release tag and exact SHA. There is no metadata API or
 GitHub lookup. The footer stays in document flow, includes bottom safe-area
 padding, and reserves room on mobile pages with a fixed bottom action bar.
 
-Home (`/`). Layout by named areas (`styles/home.css`): wide screens stack top
-summary card, alert, chart (full width), then categories on the left and the
-three cards on the right; a phone is one column in that order, with the three
-cards as one list of rows (figure and detail on one line, a chevron, empty
-states as a single quiet line; sparkline and secondary notes dropped).
+Today uses two independent columns on desktop. Recent activity follows the
+chart, while goals, wealth and obligations follow upcoming payments. Phones
+stack these cards. Display controls sit in the desktop page header and the
+fixed phone bar. The chart header opens a temporary expense preview. The shell stores the privacy preference in `julius.private`.
+The money formatters mask strings before rendering, including accessible labels.
+Privacy mode removes the chart and date inspector.
+
+- `CashActivity` lists pending negative timeline entries. Card purchases
+  and refunds share one net bill per due date. Recent activity requests four
+  rows for the last 30 calendar days. Analysis requests six matching rows.
+  Both link to the ledger with the corresponding filters.
+- `simulateExpense` subtracts a single payment from current cash and every
+  remaining daily close. It recomputes the lowest close, month-end balance
+  and daily limit without changing the cached timeline or making a write.
 - `DailyAllowanceCard` — the hero, "Pode gastar por dia até DD/MM" ("R$ X / dia";
   not a reserve nor a budget). Runs its own query through `useMonthTimeline`
   with `reference_date = from = today` and `to = last day of the month`,
@@ -178,13 +188,13 @@ states as a single quiet line; sparkline and secondary notes dropped).
   or the historical minimum for a window that ends today) unless the forecast
   is negative (the alert says it) or it equals the month-end balance already in
   the summary card; and the balance at the end of a future window unless that
-  is the month end. No strip when both are repeats. Uses the shared selected period, including the whole-period option,
+  is the month end. No strip when both are repeats. Analysis uses the shared selected period, including the whole-period option,
   through `useHomeProjection` (shared with the alert, one request). Historical
   minimum selection and the empty-balance check use exact decimal comparisons.
   Equal minima retain the first date; neither converts monetary values to
   JavaScript numbers. The chart preserves the server's end-of-day balance for
   today, including commitments and card bills due today.
-  `ProjectionTimeline`: realized solid in ink, projected dashed in brand green,
+  `ProjectionTimeline`: realized solid in blue, projected dashed in blue,
   short legend (Realizado / Projetado / Evento / Negativo; "Menor saldo" only
   when there is no negative marker), "Hoje" line, zero line, lowest-balance dot, a labelled dot at the first
   negative day, and up to 3 labelled hollow dots (1 on a phone) for the biggest

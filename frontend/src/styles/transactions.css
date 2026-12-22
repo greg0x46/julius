@@ -4,14 +4,7 @@
   overflow-x: clip;
 }
 
-/* The summary strip of the transactions DataCard — see TransactionSummaryBar.
-   One quiet line: "19 transações · Resultado -R$ 2.656,18". On a phone it
-   is ~40px tall with a chevron that unfolds Entradas / Saídas and the note;
-   from `md` up the inflow and outflow sit on the same line. */
-.transactions-card .data-card-summary {
-  padding-block: var(--space-1);
-}
-
+/* On phones, the result opens the details of the query. */
 .transaction-summary-bar {
   display: flex;
   min-height: 40px;
@@ -29,19 +22,6 @@
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--fs-body);
-}
-
-.transaction-summary-count {
-  color: var(--color-text);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* Each figure carries its own leading "·", so a wrapped line never starts
-   with a dangling separator. */
-.transaction-summary-line > * + *::before {
-  content: "·";
-  margin-inline: var(--space-2);
 }
 
 .transaction-summary-figure {

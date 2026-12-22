@@ -201,7 +201,7 @@ test("file-provider statement reimport keeps identities, decisions, balance and 
 async function investmentOperation(page: Page, kind: string, amount: string) {
   await page.goto("/investimentos");
   await page.getByRole("button", { name: "Adicionar", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Registrar movimentação/ }).click();
+  await page.getByRole("dialog", { name: "Adicionar" }).getByRole("button", { name: /^Registrar movimentação/ }).click();
   const form = page.getByRole("dialog");
   await select(page, "Tipo", kind);
   await form.getByLabel("Valor", { exact: true }).fill(amount);
@@ -229,7 +229,7 @@ test("investment contributions and withdrawals preserve bank cash and exclude re
   await createAccount(page, "Banco sintético", "1000");
   await page.goto("/investimentos");
   await page.getByRole("button", { name: "Adicionar", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Nova conta de investimento/ }).click();
+  await page.getByRole("dialog", { name: "Adicionar" }).getByRole("button", { name: /^Nova conta de investimento/ }).click();
   const form = page.getByRole("dialog", { name: "Nova conta de investimento", exact: true });
   await form.getByLabel("Nome", { exact: true }).fill("Corretora sintética");
   const created = writeResponse(page, "/api/investment-accounts");

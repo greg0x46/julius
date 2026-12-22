@@ -27,6 +27,7 @@ import "./styles/netWorth.css";
 import "./styles/scenarios.css";
 import "./styles/statement-imports.css";
 import "./styles/settings.css";
+import "./styles/redesign.css";
 
 
 applyStoredTheme();

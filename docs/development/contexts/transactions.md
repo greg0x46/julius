@@ -261,7 +261,11 @@ the posted one, so the movement still counts once
 
 ## Frontend
 
-- `/transacoes` — main ledger: filters, grouping, totals, category/inclusion
+- Statement import opens from `/contas-e-cartoes`. The summary on `/transacoes`
+  shows the complete filtered result, inflow and outflow. Pagination retains
+  the row count. Search, direction shortcuts, filters and grouping share
+  the desktop toolbar. On phones the shortcuts use a separate row.
+- Main ledger: filters, grouping, totals, category/inclusion
   edit drawer, "Novo lançamento manual" button and — for a manual entry — a
   "Manual" tag in the list and drawer, with Editar/Excluir actions.
   `ManualTransactionForm` serves create and edit. Debounced description edits,

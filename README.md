@@ -14,9 +14,10 @@ Julius is a self-hosted personal finance app that brings your accounts, transact
 
 - **Open Finance** — sync accounts, cards, transactions, and investments via Pluggy, or a Flash benefits card with your own web session; start with manual accounts and CSV imports, too.
 - **Transactions & automation** — categories, configurable rules, own-account transfers, recurring commitments, and payables. [Discover recurrences](docs/guides/transactions.md#discover-recurring-commitments) reviews historical BRL patterns and creates approved schedules with reconciliation rules.
+- **Today and Analysis** — review upcoming payments, preview a one-time expense, or explore transactions by period, direction and category. Hide figures from the navigation bar.
 - **Financial planning** — projections, daily spending allowance, future balance, and explicitly hypothetical scenarios selected when you need them.
 - **Goals** — investment targets, progress, and estimated monthly contributions to meet a target date.
-- **Investments & net worth** — portfolio positions, performance, and cash plus investments over time.
+- **Investments & net worth** — portfolio positions, sampled performance, allocation by class or custodian, and cash plus investments over time.
 - **Automatic market data** — scheduled quote updates and historical prices for supported B3-listed stocks, units, FIIs, ETFs, BDRs, and crypto assets, with fallback across Yahoo Finance, brapi, and CoinGecko according to market coverage.
 - **Multi-currency** — account currencies and consolidated reports in BRL using FX rates; missing rates leave affected valuations unavailable rather than guessing a total.
 - **MCP** — optional integration for AI clients, with scoped financial reads and separately authorized financial writes requiring owner approval.

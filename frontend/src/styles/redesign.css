@@ -1,0 +1,773 @@
+.app-layout {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-body);
+}
+.app-header {
+  background: var(--color-surface);
+  box-shadow: inset 0 -1px var(--color-border);
+}
+.app-header,
+.app-header .ui-btn,
+.app-brand,
+.app-brand:hover {
+  color: var(--color-text);
+}
+.app-brand-subtitle,
+.nav-heading,
+.figure-row small,
+.page-context time {
+  color: var(--color-text-secondary);
+}
+.display-controls,
+.chart-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.display-controls .ui-btn {
+  height: 36px;
+  width: 36px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--fs-row);
+}
+.display-controls .ui-btn:is(:hover, [aria-pressed="true"]) {
+  color: var(--color-primary);
+  background: var(--color-selected);
+}
+.app-header .display-controls {
+  margin-left: auto;
+}
+.app-header .display-controls .ui-btn {
+  width: 40px;
+  height: 40px;
+}
+.nav-heading {
+  display: block;
+  font-size: var(--fs-caption);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 500;
+  margin: var(--space-5) var(--space-3) var(--space-2);
+}
+.app-navigation a {
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-md);
+  font-weight: 400;
+}
+.app-navigation li:last-child {
+  margin-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+.page-header {
+  background: transparent;
+  border: 0;
+}
+.page-title {
+  font-weight: 550;
+  letter-spacing: -0.035em;
+}
+.page-description {
+  font-size: var(--fs-caption);
+}
+.app-page :is(.section, .data-card, .summary-strip) {
+  border: 1px solid var(--color-border);
+  margin-inline: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.app-page .section-header {
+  border-bottom: 0;
+}
+.app-page .home-summary {
+  overflow: hidden;
+}
+.home-summary.section > .section {
+  border: none;
+}
+.home-summary.section .home-hero {
+  justify-content: center;
+  padding: var(--space-5);
+  color: white;
+  background:
+    radial-gradient(ellipse at 108% 132%, transparent 31%, #ffffff40 32%, transparent 43%),
+    radial-gradient(ellipse at 15% -25%, transparent 74%, #ffffff45 75%, transparent 84%),
+    linear-gradient(115deg, #1538b3, #275bec 63%, #5086fd);
+}
+.home-hero :is(.home-tile-label, .money, .daily-allowance-note, .daily-allowance-unit) {
+  color: inherit;
+}
+.home-hero .daily-allowance-value {
+  white-space: normal;
+}
+.home-hero .daily-allowance-note {
+  font-size: var(--fs-caption);
+  margin: 0;
+}
+.home-balances-item dd,
+.home-hero .money {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.recent-area,
+.insights > *,
+.figure-row > * {
+  min-width: 0;
+}
+.recent-area {
+  min-width: 0;
+}
+.dashboard-layout.today-grid {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-4);
+}
+.analysis-stack,
+.insights,
+.expense-preview output {
+  display: grid;
+  gap: var(--space-4);
+}
+.analysis-stack,
+.insights {
+  grid-template-columns: minmax(0, 1fr);
+}
+.figure-row,
+.legacy-actions,
+.legend,
+.investment-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.figure-row {
+  justify-content: space-between;
+  padding-block: var(--space-3);
+  color: var(--color-text);
+  width: 100%;
+  text-align: start;
+  border: none;
+  background: transparent;
+  font: inherit;
+}
+.figure-row + .figure-row {
+  border-top: 1px solid var(--color-border);
+}
+.figure-row small {
+  display: block;
+  font-size: var(--fs-caption);
+  margin-top: var(--space-1);
+}
+.figure-row .money {
+  text-align: end;
+  white-space: normal;
+  font-weight: 500;
+}
+button.figure-row,
+.simulate-trigger {
+  cursor: pointer;
+}
+.figure-row:is(a, button):hover,
+.figure-row[aria-pressed="true"] {
+  background: var(--color-selected);
+}
+.activity-scroll {
+  max-height: 20rem;
+  overflow: auto;
+}
+.expense-preview {
+  margin: var(--space-2) 0;
+}
+.simulate-trigger {
+  color: var(--color-primary);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+}
+.expense-preview {
+  white-space: normal;
+  max-width: min(22rem, 78vw);
+}
+.expense-preview input {
+  background: var(--color-surface);
+  color: inherit;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  max-width: 100%;
+  margin: var(--space-2);
+  font-size: 16px;
+}
+.expense-preview output {
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+}
+.expense-preview .money {
+  display: block;
+}
+.transactions-page .list-toolbar {
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+.transactions-page .filter-quick {
+  background: var(--color-bg);
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+.transactions-page .filter-quick-toggle {
+  white-space: nowrap;
+}
+.transactions-page .filter-quick-toggle[aria-pressed="true"] {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  border-radius: var(--radius-sm);
+}
+.legacy-actions {
+  justify-content: end;
+  padding: var(--space-2);
+  flex-wrap: wrap;
+}
+.investment-tabs {
+  gap: var(--space-5);
+  overflow: auto;
+  border-bottom: 1px solid var(--color-border);
+}
+.investment-tabs a {
+  padding: var(--space-3) 0;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+.investment-tabs [aria-current] {
+  color: var(--color-primary);
+  box-shadow: inset 0 -2px;
+}
+.composition {
+  padding: var(--space-3) 0;
+}
+.composition-track {
+  display: flex;
+  gap: 2px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+.legend {
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+  font-size: var(--fs-caption);
+}
+.legend i,
+.figure-row i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  margin-right: var(--space-2);
+}
+.weight-ring {
+  margin: var(--space-4) auto;
+  width: min(100%, 12rem);
+  aspect-ratio: 1;
+  border-radius: var(--radius-full);
+  display: grid;
+  place-items: center;
+}
+.weight-ring > span {
+  width: 78%;
+  height: 78%;
+  display: grid;
+  place-items: center;
+  background: var(--color-surface);
+  border-radius: var(--radius-full);
+}
+.asset-bar {
+  height: 5px;
+  background: var(--color-primary);
+  border-radius: var(--radius-full);
+}
+.app-layout[data-private="true"]
+  :is(
+    .home-meter,
+    .home-sparkline,
+    .investment-share-bar,
+    .asset-bar,
+    .weight-ring,
+    .composition-track,
+    .category-donut svg,
+    [role="progressbar"]
+  ) {
+  display: none;
+}
+@media (min-width: 48rem) {
+  :root {
+    --app-bar-height: 0px;
+  }
+  .app-header {
+    height: 80px;
+    width: 224px;
+    padding-inline: var(--space-5);
+    gap: var(--space-2);
+    box-shadow: inset -1px 0 var(--color-border);
+  }
+  .app-brand {
+    gap: var(--space-3);
+  }
+  .app-brand-subtitle {
+    transform: none;
+  }
+  .app-sidebar {
+    width: 224px;
+    top: 80px;
+    padding: var(--space-4);
+  }
+  .app-main {
+    margin-left: 224px;
+  }
+  .page-header {
+    padding-top: var(--space-5);
+  }
+  .page-title {
+    font-size: clamp(1.4rem, 1.9vw, var(--fs-hero));
+  }
+  .transactions-page .transaction-summary-line {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .transaction-summary-line .transaction-summary-figure {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .transaction-summary-line .transaction-summary-value {
+    font-size: var(--fs-title);
+    font-weight: 500;
+  }
+  .transaction-summary-line > :nth-child(2) .transaction-summary-value {
+    color: var(--color-success);
+  }
+  .transaction-summary-line > :nth-child(3) .transaction-summary-value {
+    color: var(--color-danger);
+  }
+}
+@media (min-width: 64.01rem) {
+  :root {
+    --page-gutter: clamp(1.5rem, 3vw, 3rem);
+  }
+  .dashboard-layout.today-grid {
+    display: grid;
+    grid-template-areas: none;
+    grid-template-columns: minmax(0, 1.7fr) minmax(19rem, 1fr);
+    align-items: start;
+    gap: clamp(1rem, 1.4vw, 1.5rem);
+  }
+  .home-summary.section {
+    grid-template-columns: 40% minmax(0, 1fr);
+  }
+  .insights {
+    grid-template-columns: minmax(0, 1.55fr) minmax(19rem, 1fr);
+  }
+  .insights .full {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 72rem) {
+  .transactions-page .list-toolbar-row {
+    flex-wrap: wrap;
+  }
+  .transactions-page .list-toolbar-start {
+    display: contents;
+  }
+  .transactions-page .filter-quick {
+    order: 5;
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+}
+@media (max-width: 47.99rem) {
+  .app-header .app-brand img {
+    width: 30px;
+    height: 30px;
+  }
+  .app-header {
+    gap: var(--space-2);
+  }
+  .app-page .section-body {
+    padding-inline: var(--space-3);
+  }
+  .app-page .section-flush .section-body {
+    padding-inline: 0;
+  }
+  .investment-tabs {
+    gap: var(--space-3);
+    font-size: var(--fs-caption);
+  }
+}
+.asset-bar {
+  display: block;
+  margin-top: var(--space-1);
+}
+.ledger-summary .data-card-summary {
+  position: static;
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+}
+.investment-positions-section .section-header {
+  flex-wrap: wrap;
+}
+.investment-positions-section .section-trailing {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.insights .section-body {
+  min-width: 0;
+}
+.insights .section {
+  margin-top: var(--space-3);
+}
+.insights .figure-row > span:last-child {
+  text-align: end;
+}
+.analysis-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+.analysis-grid > .section {
+  container: category-area / inline-size;
+}
+.analysis-select {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  width: 100%;
+  padding: var(--space-2);
+  font: inherit;
+}
+@media (min-width: 64.01rem) {
+  .analysis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.transaction-summary-line .transaction-summary-figure,
+.transaction-summary-figure .money {
+  min-width: 0;
+  white-space: normal;
+}
+
+.contribution-name {
+  flex: 1;
+}
+.investments-page .page-actions .page-action:not(.create-action-trigger) {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+}
+.insights .figure-row {
+  flex-wrap: wrap;
+}
+.insights .figure-row span {
+  overflow-wrap: anywhere;
+}
+.insights .figure-row .money {
+  white-space: normal;
+}
+@media (min-width: 48rem) {
+  .ledger-summary .transaction-summary-line {
+    flex: 1;
+  }
+  .ledger-summary .transaction-summary-figure + .transaction-summary-figure {
+    border-left: 1px solid var(--color-border);
+    padding-left: var(--space-4);
+  }
+}
+.analysis-categories {
+  min-width: 0;
+}
+.analysis-stack .dashboard-area-alert {
+  grid-area: auto;
+}
+.transactions-page .filter-quick {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+.transactions-page .filter-quick-toggle {
+  border: 0;
+  padding-inline: var(--space-2);
+  background: transparent;
+}
+.list-toolbar-search .ui-input-affix-wrapper {
+  width: 100%;
+}
+.transactions-page .list-toolbar-search {
+  flex: 1 1 0;
+}
+.transactions-page .list-toolbar-row {
+  gap: var(--space-3);
+}
+.today-page .page-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.today-page .page-heading,
+.today-page .page-context {
+  flex: none;
+}
+.today-page .page-context {
+  width: auto;
+  padding: 0;
+}
+.today-page .page-context time {
+  font-size: var(--fs-caption);
+}
+@media (min-width: 72.01rem) {
+  .transactions-page .filter-quick {
+    flex: none;
+  }
+  .transactions-page .list-toolbar-select .ui-select {
+    width: 9rem;
+  }
+}
+@media (max-width: 47.99rem) {
+  .transactions-page .filter-quick-toggle {
+    padding-inline: var(--space-1);
+    font-size: var(--fs-caption);
+  }
+  .transactions-page .filter-quick {
+    justify-content: space-between;
+  }
+  .today-page .page-context {
+    margin: 0;
+  }
+  .investment-positions-section .list-toolbar-row {
+    flex-wrap: wrap;
+  }
+  .investment-positions-section .list-toolbar-search {
+    flex-basis: 100%;
+  }
+}
+.analysis-stack .period-balance-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.analysis-stack .period-balance-item {
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.analysis-stack .period-balance-item .money {
+  font-size: var(--fs-title);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.analysis-stack .period-balance-item a {
+  max-width: 100%;
+}
+@media (max-width: 47.99rem) {
+  .analysis-stack .period-balance-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .analysis-stack .period-balance-item:first-child {
+    grid-column: 1/-1;
+  }
+  .analysis-stack .period-balance-item .money {
+    font-size: var(--fs-row);
+  }
+}
+.creation-options .panel-nav-row-hint {
+  white-space: normal;
+}
+.creation-options .panel-nav-row-icon {
+  padding: var(--space-2);
+  background: var(--color-selected);
+  color: var(--color-primary);
+  border-radius: var(--radius-md);
+}
+@media (min-width: 48rem) {
+  .bottom-sheet.ui-drawer:has(.creation-options) {
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    max-width: 30rem;
+    border-radius: var(--radius-lg);
+    box-shadow: 0 12px 64px rgb(0 0 0 / 0.15);
+  }
+  .bottom-sheet:has(.creation-options) .bottom-sheet-handle {
+    display: none;
+  }
+  .creation-options .panel-nav-row {
+    padding-block: var(--space-4);
+  }
+}
+
+@media (min-width: 48rem) and (max-width: 64rem) {
+  .today-grid .home-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .today-grid .home-balances {
+    padding-block: var(--space-4);
+  }
+  .analysis-stack .period-balance-item .money {
+    font-size: var(--fs-row);
+  }
+}
+
+.today-page .page-context time::first-letter {
+  text-transform: uppercase;
+}
+.today-grid > :is(.dashboard-area-top, .dashboard-area-alert) {
+  grid-area: auto;
+  grid-column: 1/-1;
+}
+.today-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+.today-grid :is(.section, .home-tile) {
+  margin-block: 0;
+}
+.today-grid .section-header {
+  padding: var(--space-4) var(--space-5) var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.today-grid .section-body {
+  padding: var(--space-2) var(--space-5) var(--space-4);
+}
+.today-grid .figure-row {
+  padding-block: var(--space-2);
+  line-height: 1.4;
+}
+.today-grid .home-tile-body {
+  gap: var(--space-2);
+}
+.today-grid .home-balances-item {
+  gap: var(--space-2);
+}
+.today-grid .daily-allowance-value {
+  margin-block: var(--space-1);
+  font-weight: 550;
+}
+.today-grid .home-hero .daily-allowance-note {
+  font-weight: 400;
+  line-height: 1.5;
+}
+.today-grid .home-hero .daily-allowance-unit {
+  font-weight: 400;
+}
+.today-grid .home-balances-item dd,
+.today-grid .home-tile-figure {
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+.today-grid .home-tile-label {
+  font-size: var(--fs-body);
+}
+.today-grid .upcoming-area .section-body {
+  color: var(--color-text-secondary);
+}
+.app-page
+  :is(
+    .section-header h2,
+    .money-size-row,
+    .transaction-row-open,
+    .investment-name-link,
+    .transaction-summary-value,
+    .investment-group-title,
+    .summary-strip-value,
+    .money-size-hero,
+    .summary-strip-item dd
+  ) {
+  font-weight: 500;
+}
+.app-page .figure-row .money,
+.app-page .transaction-row-amount {
+  font-weight: 400;
+}
+.app-page .transaction-row-amount {
+  font-size: var(--fs-body);
+}
+.app-page .ui-page-content {
+  padding-top: var(--space-2);
+}
+@media (min-width: 48rem) {
+  .today-page .page-header-slots {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .today-page .page-context {
+    margin-inline-start: var(--space-3);
+  }
+}
+@media (max-width: 64rem) {
+  .today-column {
+    display: contents;
+  }
+  .today-grid .upcoming-area {
+    order: 1;
+  }
+  .today-grid .recent-area {
+    order: 2;
+  }
+  .today-grid .today-side > .home-tile {
+    order: 3;
+  }
+  .today-grid .section-body,
+  .today-grid .section-header {
+    padding-inline: var(--space-4);
+  }
+}
+@media (max-width: 47.99rem) {
+  .today-grid .home-tile.is-link {
+    padding: var(--space-4);
+  }
+  .today-grid .home-tile-line {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+  .today-grid .home-sparkline {
+    display: none;
+  }
+  .today-grid .section-header h2 {
+    font-size: var(--fs-body);
+  }
+  .today-grid .simulate-trigger {
+    padding: var(--space-2);
+    font-size: var(--fs-caption);
+  }
+}
+
+.app-page .investment-group-toggle,
+.app-page .investment-group-name,
+.app-page .investment-group-row th {
+  font-weight: 500;
+}
+.app-page .investment-position-row .money {
+  font-weight: 400;
+}
+.today-grid .section-trailing .touch-link {
+  font-weight: 400;
+}
+.today-grid .home-tile-note {
+  line-height: 1.5;
+}
+@media (min-width: 48rem) {
+  .page-header .display-controls {
+    flex: none;
+  }
+}

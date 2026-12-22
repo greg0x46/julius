@@ -1,6 +1,7 @@
 import { useTranslation } from "../../i18n/context";
 import { LeftOutlined } from "../ui/icons";
-import type { ReactNode } from "react";
+import { DisplayControlsContext } from "./displayControls";
+import { useContext, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { useCompactScreen } from "../shared/useCompactScreen";
@@ -81,6 +82,7 @@ export function Page({
   children,
 }: PageProps) {
   const { t } = useTranslation();
+  const controls = useContext(DisplayControlsContext);
   const compact = useCompactScreen();
   const bottomBar = compact && hasBottomActionBar === true;
   const hideDescription = compactMobileHeader === true && compact;
@@ -108,9 +110,10 @@ export function Page({
               {title}
             </h1>
           </div>
-          {(hasContext || hasVisibleActions) && (
+          {(hasContext || hasVisibleActions || controls) && (
             <div className="page-header-slots">
               {hasContext && <div className="page-context">{context}</div>}
+              {controls}
               {hasVisibleActions && (
                 <div className="page-actions">{actions}</div>
               )}

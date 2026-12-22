@@ -213,6 +213,12 @@ export function TransactionFilters({
           label={t("filterShortcuts")}
           items={[
             {
+              key: "all",
+              label: t("allFeminine"),
+              pressed: applied.classification === null,
+              onToggle: () => onApply({ ...applied, classification: null }),
+            },
+            {
               key: "inflow",
               label: t("inflows"),
               pressed: applied.classification === "inflow",

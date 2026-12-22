@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TimelineEntry } from "../api/contracts";
-import { selectChartEvents } from "./chartEvents";
+import { selectChartEvents, upcomingPayments } from "./chartEvents";
 
 const reference = "2026-10-22";
 
@@ -130,4 +130,9 @@ describe("selectChartEvents", () => {
   it("returns nothing when asked for no events", () => {
     expect(selectChartEvents([entry({})], points, reference, 0)).toEqual([]);
   });
+});
+
+it("nets refunds by due date and excludes realized and positive cash", () => {
+  expect(upcomingPayments([entry({amount:"-110.12"}),entry({amount:"10.11"}),entry({tier:"realizado"}),entry({amount:"30",date:"2026-10-29"})],"Fatura"))
+    .toEqual([{description:"Fatura",date:"2026-10-25",amount:"-100.01"}]);
 });

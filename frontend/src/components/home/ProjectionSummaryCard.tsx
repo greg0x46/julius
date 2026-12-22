@@ -1,3 +1,4 @@
+import { ExpensePreview } from "./CashActivity";
 import { useTranslation } from "../../i18n/context";
 import { ReportValuation } from "../shared/ReportValuation";
 import { QuestionCircleOutlined } from "../ui/icons";
@@ -88,7 +89,7 @@ function ProjectionSkeleton() {
   );
 }
 
-export function ProjectionSummaryCard({ period }: { period: Period }) {
+export function ProjectionSummaryCard({ period, analysis = false }: { period: Period; analysis?: boolean }) {
   const { t, language } = useTranslation();
   const navigate = useNavigate();
   const compact = useCompactScreen();
@@ -105,8 +106,8 @@ export function ProjectionSummaryCard({ period }: { period: Period }) {
   // balance are the top band's, and a forecast that goes negative already says
   // its lowest point in the alert. What is left here is what nothing else says.
   const monthEnd = calendar(referenceDate).endOf("month").format("YYYY-MM-DD");
-  const shownFinal = finalPoint && finalPoint.date !== monthEnd ? finalPoint : null;
-  const topBandBalance = finalPoint && finalPoint.date === monthEnd ? finalPoint.balance : null;
+  const shownFinal = finalPoint && (analysis || finalPoint.date !== monthEnd) ? finalPoint : null;
+  const topBandBalance = !analysis && finalPoint && finalPoint.date === monthEnd ? finalPoint.balance : null;
   const lowestRepeats =
     lowest !== null &&
     finalPoint !== null &&
@@ -121,7 +122,7 @@ export function ProjectionSummaryCard({ period }: { period: Period }) {
 
   return (
     <ReportValuation valuation={timeline.valuation}>
-    <Section title={t("balanceTrend")} trailing={<ChartHelp />}>
+    <Section title={t("balanceTrend")} trailing={<div className="chart-tools">{!analysis && base && !error && !hasNoActivity(base) && <ExpensePreview />}<ChartHelp /></div>}>
       {isLoading && <ProjectionSkeleton />}
       {error && !isLoading && (
         <UnavailableState onRetry={retry}>{problemMessage(error) ?? t("balanceLoadError")}</UnavailableState>
@@ -155,7 +156,7 @@ export function ProjectionSummaryCard({ period }: { period: Period }) {
           <ProjectionTimeline
             series={base}
             referenceDate={referenceDate}
-            height={compact ? 340 : 320}
+            height={compact ? 210 : 236}
             onSelectDay={(date) => navigate(`/transacoes?date_from=${date}&date_to=${date}`)}
           />
         </div>

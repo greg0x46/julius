@@ -18,7 +18,10 @@ test("local components render every primary workspace and settings route", async
   page.on("pageerror", (error) => errors.push(error.message));
   await login(page);
   const routes = [
-    ["/", "Início"],
+    ["/", "Hoje"],
+    ["/analise", "Análise"],
+    ["/investimentos/desempenho", "Investimentos"],
+    ["/investimentos/alocacao", "Investimentos"],
     ["/transacoes", "Transações"],
     ["/pendencias", "Pendências"],
     ["/recorrencias", "Recorrências"],
@@ -49,7 +52,7 @@ test("local components render every primary workspace and settings route", async
   }
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Início", exact: true }),
+    page.getByRole("heading", { name: "Hoje", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("desktop.png"),
