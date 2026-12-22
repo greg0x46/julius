@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.24.4 — 2026-12-22
+
+### Fixes
+
+- **analysis:** Match transaction totals and separate planned amounts
+
 ## v0.24.3 — 2026-12-22
 
 ### Fixes
