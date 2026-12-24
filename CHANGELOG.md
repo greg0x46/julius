@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.24.5 — 2026-12-24
+
+### Fixes
+
+- **mcp:** Offer read and write access on the consent page ([#263](https://github.com/greg0x46/julius/pull/263))
+
 ## v0.24.4 — 2026-12-22
 
 ### Fixes
