@@ -52,7 +52,8 @@ client's data policy before granting it access to financial information.
    The metadata requests should return 200 with JSON. The resource must equal
    `https://julius.example.com/mcp`; the issuer and authorization server must
    equal `https://julius.example.com`. The unauthenticated POST should return
-   401 with a Bearer `WWW-Authenticate` challenge pointing to resource metadata.
+   401 with a Bearer `WWW-Authenticate` challenge pointing to resource metadata and
+   advertising `scope="mcp:access mcp:write"`.
    Forwarded headers do not override the configured origin.
 
 ## Connect a compatible client
@@ -137,6 +138,12 @@ proxy; do not disable Origin checks for direct cross-origin browser requests.
 | --- | --- |
 | `mcp:access` | Transport access and read-only financial, planning and operational tools. |
 | `mcp:access mcp:write` | Also prepare financial changes for owner review; no automatic application. |
+
+The consent page offers only the levels the client requested, with read-only
+preselected. Clients that request the scope advertised in the 401 challenge
+(claude.ai connectors, for example) therefore let the owner choose between
+**Somente leitura** and **Leitura e escrita**. Operations are not advertised
+there; the client must request `mcp:operations` itself.
 
 Existing read grants gain no write permission automatically. For a financial
 change, the write tool returns a preview, `request_id` and `approval_url`:

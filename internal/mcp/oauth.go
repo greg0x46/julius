@@ -697,9 +697,11 @@ func (o *oauthServer) authenticate(r *http.Request, token string) (accessToken, 
 
 // unauthorized answers 401 with the bearer challenge. kind is the mechanism
 // whose check failed: oauth when a bearer was presented, none otherwise.
+// It advertises write access because clients request the challenged scope and
+// consent cannot exceed the request; consent preselects read-only.
 func (o *oauthServer) unauthorized(w http.ResponseWriter, r *http.Request, kind httplog.AuthType, reason string) {
 	httplog.SetAuth(r.Context(), kind, httplog.AuthRejected)
 	httplog.SetError(r.Context(), "unauthorized", reason, "")
-	w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+o.config.PublicURL+`/.well-known/oauth-protected-resource/mcp", scope="`+mcpScope+`"`)
+	w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+o.config.PublicURL+`/.well-known/oauth-protected-resource/mcp", scope="`+mcpScope+" "+writeScope+`"`)
 	http.Error(w, "Authentication required", 401)
 }

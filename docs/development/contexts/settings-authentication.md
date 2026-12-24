@@ -262,7 +262,9 @@ errors and JSON-RPC errors are handled by the SDK.
 Every MCP request requires a scoped OAuth Bearer token from `internal/mcp`;
 owner sessions and cookies never grant access. Authentication must remain
 enabled (403 when off); storage failures return 503. Invalid, expired, revoked
-or wrong-resource tokens return 401 with a protected-resource metadata challenge;
+or wrong-resource tokens return 401 with a protected-resource metadata challenge
+advertising `mcp:access mcp:write`, so clients that request the challenged scope
+let the owner choose read-only (preselected) or read and write at consent;
 missing `mcp:access` returns 403/`insufficient_scope`. Origin is optional for
 non-browser clients, but when present must equal the configured public origin.
 There is no CORS. `/api` retains its existing cookie/CSRF gate and ignores
