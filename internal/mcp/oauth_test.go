@@ -187,6 +187,32 @@ func TestOAuthFlow(t *testing.T) {
 		}
 	})
 }
+
+// Clients such as claude.ai request exactly the scope of the 401 challenge.
+func TestOAuthChallengeScopeOffersReadAndWrite(t *testing.T) {
+	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
+		store, _ := setup(t, conn)
+		for _, selected := range []string{mcpScope, mcpScope + " " + writeScope} {
+			t.Run(selected, func(t *testing.T) {
+				f := newFlow(t, store)
+				challenge := request(t, f.handler, "", "", `{}`)
+				found := regexp.MustCompile(`scope="([^"]+)"`).FindStringSubmatch(challenge.Header().Get("WWW-Authenticate"))
+				if challenge.Code != 401 || len(found) != 2 {
+					t.Fatalf("challenge: %d %v", challenge.Code, challenge.Header())
+				}
+				f.params.Set("scope", found[1])
+				page := f.begin(t).Body.String()
+				if !strings.Contains(page, `value="mcp:access" checked>`) || !strings.Contains(page, `value="mcp:access mcp:write" >`) || strings.Contains(page, `value="mcp:access mcp:write mcp:operations"`) {
+					t.Fatalf("consent options: %s", page)
+				}
+				p := url.Values{"request": {f.pending}, "decision": {"allow"}, "email": {"owner@example.com"}, "password": {"synthetic-password"}, "scope": {selected}}
+				code := consentCallback(t, oauthRequest(f.handler, "POST", "/oauth/authorize", p.Encode(), f.cookie, testConfig.PublicURL)).Query().Get("code")
+				f.params.Set("scope", selected) // token checks the granted scope
+				f.token(t, code)
+			})
+		}
+	})
+}
 func TestOAuthRejectsInvalidGrants(t *testing.T) {
 	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
 		store, _ := setup(t, conn)
