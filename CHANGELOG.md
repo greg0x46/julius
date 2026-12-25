@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.24.6 — 2026-12-25
+
+### Fixes
+
+- **transactions:** Move card purchases to their real bill once it closes
+
 ## v0.24.5 — 2026-12-24
 
 ### Fixes
