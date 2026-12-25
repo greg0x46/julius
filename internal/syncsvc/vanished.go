@@ -100,13 +100,15 @@ func (s *Service) storedTransactions(ctx context.Context, accountID string) ([]s
 // cancelled payment, or an ambiguous pair) the hook detaches it instead.
 // Nothing runs without a hook, since a removal that leaves links behind would
 // keep a recurrence or payable counted by a transaction that is gone.
-func (s *Service) reconcileVanishedPending(ctx context.Context, accountID, externalAccountID string, listing *accountListing) error {
+//
+// It reports false when it knowingly left dropped rows in place.
+func (s *Service) reconcileVanishedPending(ctx context.Context, accountID, externalAccountID string, listing *accountListing) (bool, error) {
 	if s.OnTransactionRemoved == nil || listing.partial || (!listing.complete && (len(listing.seen) == 0 || listing.oldest == nil)) {
-		return nil
+		return true, nil
 	}
 	stored, err := s.storedTransactions(ctx, accountID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var windowStart time.Time
 	if !listing.complete {
@@ -130,11 +132,11 @@ func (s *Service) reconcileVanishedPending(ctx context.Context, accountID, exter
 		log.Printf("transactions_missing_from_provider run_id=%s account=%s posted=%d kept", s.SyncRunID, externalAccountID, missingPosted)
 	}
 	if len(vanished) == 0 {
-		return nil
+		return true, nil
 	}
 	if len(vanished) > maxRemovalsPerAccount {
 		log.Printf("transactions_removal_skipped run_id=%s account=%s vanished=%d limit=%d", s.SyncRunID, externalAccountID, len(vanished), maxRemovalsPerAccount)
-		return nil
+		return false, nil
 	}
 
 	successors := matchSuccessors(vanished, stored, listing.seen)
@@ -144,11 +146,11 @@ func (s *Service) reconcileVanishedPending(ctx context.Context, accountID, exter
 			successorID = &id
 		}
 		if err := s.removeTransaction(ctx, row.id, successorID); err != nil {
-			return err
+			return false, err
 		}
 	}
 	log.Printf("transactions_removed run_id=%s account=%s removed=%d with_successor=%d", s.SyncRunID, externalAccountID, len(vanished), len(successors))
-	return nil
+	return true, nil
 }
 
 // removeTransaction hands the pending row's user data to the hook and marks

@@ -121,7 +121,7 @@ const noCategoryName = "Sem categoria"
 // purchase already happened, but the cash only leaves the paying account
 // when the bill is due, so their entry is dated (and ranked) as
 // TierConfirmado at the projected due date instead of occurred_at — see
-// transactions.CardDueDates.ProjectedEntryDate. A card-payment leg (see
+// transactions.CardDueDates.EntryDate. A card-payment leg (see
 // categories.CardPaymentCategoryID) is dated the same way but by the bill
 // it settles rather than the one still accruing, so it lands on the same
 // day as the purchases it cancels out instead of a full cycle later.
@@ -213,7 +213,7 @@ func realEntries(ctx context.Context, q Querier, items []transactions.Item, refe
 		eventKey := "transaction:" + item.ID
 		if creditAccounts[item.Account.ID] {
 			signal := cardSignals[item.ID]
-			date = dates.Day(dueDates.ProjectedEntryDate(item.Account.ID, item.OccurredAt.In(loc), signal.Metadata, signal.IsPaymentLeg))
+			date = dates.Day(dueDates.EntryDate(item.ID, item.Account.ID, item.OccurredAt.In(loc), signal.Metadata, signal.IsPaymentLeg))
 			tier = TierConfirmado
 			if date.Before(reference) {
 				bills.unwalked[eventKey] = true

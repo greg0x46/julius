@@ -200,6 +200,21 @@ account and connection:
   detached when it was dropped. A category deactivated since the decision leaves
   that decision on the deleted row too.
 
+## Closed bills
+
+After an account's bills are stored, and only if its transactions and bills were
+all read and stored and the withdrawn pending ones removed,
+`Service.checkLatestBill` (`internal/syncsvc/billcheck.go`) compares the newest
+bill's total with the synced purchases assigned to it, linked or estimated. A
+difference is recorded as a `bills` failure with code `bill_total_mismatch`; a
+purchase with no amount in the account currency makes the check impossible and
+is recorded as `bill_total_unverifiable`. Either is recorded again only after
+the bill or one of its purchases changes or is removed. The check moves nothing:
+the bill of each purchase is derived on read (see "Bill of a card purchase" in
+[Transactions](transactions.md)), so repeating a sync cannot move or duplicate
+anything. A bill with no linked purchase yet is not reported, and neither are
+older bills, whose purchases may predate the history the provider gives.
+
 ## HTTP routes
 
 `GET/POST /api/data-sources`, `GET/PATCH /api/data-sources/{id}`.

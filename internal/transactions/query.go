@@ -295,7 +295,7 @@ func buildView(r row, query QueryRequest, periodBasis string, dueDates CardDueDa
 
 // effectiveDate is which date matches buckets a transaction by: the purchase
 // date, or, for a credit card row under settings.PeriodBasisPaidAt, the due
-// date of the bill it is paid on. That is ProjectedEntryDate, the same day the
+// date of the bill it is paid on. That is CardDueDates.EntryDate, the same day the
 // Timeline puts it on, so a purchase cannot fall in different months on
 // different screens. A card with no known bill has no cycle to follow and is
 // estimated one calendar month after the purchase.
@@ -305,7 +305,7 @@ func effectiveDate(r row, periodBasis string, dueDates CardDueDates, loc *time.L
 	}
 	local := r.occurredAt.In(loc)
 	if dueDates.hasBills(r.accountID) {
-		due := dueDates.ProjectedEntryDate(r.accountID, local, r.creditCardMetadata, r.isPaymentLeg)
+		due := dueDates.EntryDate(r.id, r.accountID, local, r.creditCardMetadata, r.isPaymentLeg)
 		// The due date is a calendar day: anchor it at local noon so the
 		// request zone's day bounds and FX day agree with it.
 		anchored := time.Date(due.Year(), due.Month(), due.Day(), 12, 0, 0, 0, loc)

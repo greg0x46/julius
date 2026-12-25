@@ -88,6 +88,7 @@ type cardBillReference struct {
 type cardBillClosingDates struct {
 	byAccount map[string][]time.Time
 	byID      map[string]cardBillReference
+	dueDates  CardDueDates
 }
 
 func cardKey(accountID, billID string) string {
@@ -98,6 +99,10 @@ func fetchCardBillClosingDates(ctx context.Context, q Querier, loc *time.Locatio
 	result := cardBillClosingDates{
 		byAccount: make(map[string][]time.Time),
 		byID:      make(map[string]cardBillReference),
+	}
+	var err error
+	if result.dueDates, err = FetchCardDueDates(ctx, q); err != nil {
+		return cardBillClosingDates{}, err
 	}
 	rows, err := q.QueryContext(ctx, `
 		SELECT account_id, id, external_id, closing_date
@@ -317,8 +322,8 @@ func cardTransactionIsInCycle(occurredAt *time.Time, cycle creditCardCycle) bool
 // for something that genuinely happened on that day. A bill-payment CREDIT
 // (see cardDebtTransaction.isCardPaymentLeg) is different in kind: it never
 // represents new activity on the currently accruing cycle, it settles an
-// already-closed bill, and Pluggy generally does not tag it with a billId at
-// all. Its occurred_at is not a reliable substitute — a bill's due date sits
+// already-closed bill, and carries no billId until the bill it is listed on
+// closes too. Its occurred_at is not a reliable substitute — a bill's due date sits
 // 7-10 days *after* its closing date, i.e. inside the window this function
 // already calls the next, still-open cycle, so a payment made anywhere near
 // its own due date (the normal case) would otherwise be misattributed as
@@ -330,7 +335,8 @@ func cardTransactionBelongsToCurrentCycle(accountID string, transaction cardDebt
 		if transaction.isCardPaymentLeg() {
 			return false
 		}
-		return cardTransactionIsInCycle(transaction.occurredAt, cycle)
+		inCycle := cardTransactionIsInCycle(transaction.occurredAt, cycle)
+		return bills.correctedByClosedBills(transaction, cycle, inCycle)
 	}
 
 	raw := transaction.creditCardMetadata
@@ -373,9 +379,33 @@ func cardTransactionBelongsToCurrentCycle(accountID string, transaction cardDebt
 	return reference.closingDate.After(cycle.start) && !reference.closingDate.After(cycle.end)
 }
 
-// billForecastDate is deliberately decoded above only to document the
-// provider metadata shape. It identifies an expected month, not a closing
-// boundary, so it never participates in the debt indicator's classification.
+// correctedByClosedBills adjusts the answer given by the purchase date with the
+// bill the purchase is on (see CardDueDates.EntryDate). One from before the cycle
+// belongs to it if the bill that closed did not take it, or if the provider
+// already forecasts it on the open bill: without this it would be in neither the
+// closed bill nor the open debt. An installment follows the one before it, so its
+// own date does not decide: made on the closing day, the first may be on the
+// closed bill and the second, dated when the open cycle ends, on this one.
+func (b cardBillClosingDates) correctedByClosedBills(transaction cardDebtTransaction, cycle creditCardCycle, inCycle bool) bool {
+	purchase, ok := b.dueDates.unbilled[transaction.id]
+	if !ok {
+		return inCycle
+	}
+	loc := cycle.start.Location()
+	assigned := b.dueDates.cycleOf(purchase, loc)
+	if assigned.closing.IsZero() || (!assigned.chained && !purchase.occurredAt.Before(cycle.start)) {
+		return inCycle
+	}
+	closing := time.Date(assigned.closing.Year(), assigned.closing.Month(), assigned.closing.Day(), 0, 0, 0, 0, loc)
+	if inCycle {
+		return !closing.After(cycle.end)
+	}
+	return closing.After(cycle.start) && !closing.After(cycle.end)
+}
+
+// billForecastDate identifies an expected month, not a closing boundary, so on
+// its own it never moves a purchase made inside the cycle out of the debt
+// indicator.
 
 func fetchCardDebtTransactions(ctx context.Context, q Querier, accountID string) ([]cardDebtTransaction, error) {
 	rows, err := q.QueryContext(ctx, `

@@ -26,6 +26,7 @@ import (
 // ingestion syncs one data source repeatedly, each run with its own sync_runs
 // and raw_imports rows, and counts automation hook calls.
 type ingestion struct {
+	onRemoved syncsvc.TransactionRemovedHook
 	conn      *sql.DB
 	sourceID  string
 	itemID    string
@@ -77,7 +78,7 @@ func (f *ingestion) run(t *testing.T, records map[string][]pluggy.TransactionSna
 		return ruleHook(ctx, q, transactionID, accountID)
 	}
 	if err := (&syncsvc.Service{
-		DB: f.conn, Provider: f.provider, SyncRunID: runID, SourceID: f.sourceID, OnTransactionUpserted: hook,
+		DB: f.conn, Provider: f.provider, SyncRunID: runID, SourceID: f.sourceID, OnTransactionUpserted: hook, OnTransactionRemoved: f.onRemoved,
 	}).Execute(context.Background()); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}

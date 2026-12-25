@@ -37,6 +37,8 @@ var safeMessages = map[string]string{
 	"account_transactions_failed":    "Transactions for this account could not be processed",
 	"investment_transactions_failed": "Transactions for this investment could not be processed",
 	"account_bills_failed":           "Bills for this account could not be processed",
+	"bill_total_mismatch":            "The purchases assigned to a closed bill do not add up to its total",
+	"bill_total_unverifiable":        "A purchase assigned to a closed bill has no amount in the account currency, so its total could not be checked",
 	"internal_error":                 "Synchronization stopped because of an internal error",
 	"interrupted":                    "Synchronization was interrupted before completion",
 	"worker_unavailable":             "No worker claimed synchronization before the deadline",
@@ -227,9 +229,12 @@ func (s *Service) Execute(ctx context.Context) error {
 			listing.partial = listing.partial || rejected
 			return err
 		})
+		purchasesCurrent := false
 		if err == nil {
 			// Only a listing read to its last page can say what is gone.
-			if rerr := s.reconcileVanishedPending(ctx, accountID, record.ExternalID, listing); rerr != nil {
+			settled, rerr := s.reconcileVanishedPending(ctx, accountID, record.ExternalID, listing)
+			purchasesCurrent = settled && rerr == nil && !listing.partial
+			if rerr != nil {
 				if errors.Is(rerr, ErrClaimLost) {
 					return rerr
 				}
@@ -257,8 +262,18 @@ func (s *Service) Execute(ctx context.Context) error {
 		}
 
 		if record.AccountType != nil && *record.AccountType == "CREDIT" {
-			if err := s.processBills(ctx, accountID, record.ExternalID); err != nil {
-				return err
+			billsComplete, perr := s.processBills(ctx, accountID, record.ExternalID)
+			if perr != nil {
+				return perr
+			}
+			// Outdated purchases or totals prove nothing about a bill.
+			if purchasesCurrent && billsComplete {
+				if berr := s.checkLatestBill(ctx, accountID, record.ExternalID); berr != nil {
+					if errors.Is(berr, ErrClaimLost) {
+						return berr
+					}
+					log.Printf("bill_check_failed run_id=%s account=%s: %v", s.SyncRunID, record.ExternalID, berr)
+				}
 			}
 		}
 	}
@@ -372,8 +387,9 @@ func (s *Service) processInvestments(ctx context.Context) error {
 // card account. A failure here never aborts the run — bills only refine
 // which month a transaction is displayed under (see internal/transactions),
 // they never gate transaction data itself — so errors are recorded the same
-// non-fatal way processInvestments records a per-investment failure.
-func (s *Service) processBills(ctx context.Context, accountID, externalAccountID string) error {
+// non-fatal way processInvestments records a per-investment failure. It reports
+// whether every bill was read and stored.
+func (s *Service) processBills(ctx context.Context, accountID, externalAccountID string) (bool, error) {
 	billsPage, err := s.Provider.GetBills(ctx, externalAccountID)
 	if err != nil {
 		var provErr *pluggy.ProviderError
@@ -382,36 +398,38 @@ func (s *Service) processBills(ctx context.Context, accountID, externalAccountID
 			if provErr.Code == "provider_rate_limited" || provErr.Code == "invalid_provider_payload" {
 				code = provErr.Code
 			}
-			return s.recordBillFailure(ctx, pluggy.StageBills, code, provErr.RawImportID, &accountID, &externalAccountID)
+			return false, s.recordBillFailure(ctx, pluggy.StageBills, code, provErr.RawImportID, &accountID, &externalAccountID)
 		}
 		log.Printf("account_bills_failed run_id=%s account=%s: %v", s.SyncRunID, externalAccountID, err)
-		return s.recordBillFailure(ctx, pluggy.StageBills, "account_bills_failed", nil, &accountID, &externalAccountID)
+		return false, s.recordBillFailure(ctx, pluggy.StageBills, "account_bills_failed", nil, &accountID, &externalAccountID)
 	}
 
+	complete := len(billsPage.Rejections) == 0
 	for _, rejection := range billsPage.Rejections {
 		if err := s.recordBillRejection(ctx, rejection, billsPage.RawImportID, &accountID, &externalAccountID); err != nil {
-			return err
+			return false, err
 		}
 	}
 	for _, record := range billsPage.Bills {
 		if _, err := s.upsertBill(ctx, accountID, record, billsPage.RawImportID); err != nil {
 			if errors.Is(err, ErrClaimLost) {
-				return err
+				return false, err
 			}
 			log.Printf("bill_persistence_failed run_id=%s account=%s bill=%s: %v", s.SyncRunID, externalAccountID, record.ExternalID, err)
+			complete = false
 			extID := record.ExternalID
 			if ferr := s.recordBillRejection(ctx, pluggy.RejectedRecord{
 				EntityType: "bill", ExternalID: &extID, Code: "internal_error", SafeMessage: SafeMessage("internal_error"),
 			}, billsPage.RawImportID, &accountID, &externalAccountID); ferr != nil {
-				return ferr
+				return false, ferr
 			}
 			continue
 		}
 		if err := s.incrementBillsProcessed(ctx); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return complete, nil
 }
 
 func (s *Service) upsertBill(ctx context.Context, accountID string, snapshot pluggy.BillSnapshot, rawImportID string) (string, error) {
