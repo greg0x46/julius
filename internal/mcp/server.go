@@ -38,6 +38,11 @@ func ParseEnabled(value string) (bool, error) {
 // NewHandler never accepts cookies or inherits the REST API's open-access mode.
 // Bearer credentials are scoped OAuth tokens, isolated from owner sessions.
 func NewHandler(enabled bool, config auth.Config, store *auth.Store, operations ...Operations) (http.Handler, error) {
+	return newHandler(enabled, config, store, requestTimeout, operations...)
+}
+
+// newHandler takes the request timeout so its test does not wait 30 seconds.
+func newHandler(enabled bool, config auth.Config, store *auth.Store, timeout time.Duration, operations ...Operations) (http.Handler, error) {
 	if !enabled {
 		return http.NotFoundHandler(), nil
 	}
@@ -138,12 +143,12 @@ func NewHandler(enabled bool, config auth.Config, store *auth.Store, operations 
 		}
 		transport.ServeHTTP(w, r.WithContext(context.WithValue(ctx, writeContextKey{}, writeIdentity{Hash: tokenHash(token), Scope: scope})))
 	})
-	bounded := http.TimeoutHandler(oauth.routes(guarded), requestTimeout, "MCP request timed out")
+	bounded := http.TimeoutHandler(oauth.routes(guarded), timeout, "MCP request timed out")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		// Bound slow body reads as well as work that observes the request context.
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestTimeout))
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(requestTimeout + 5*time.Second))
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout))
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout + 5*time.Second))
 		bounded.ServeHTTP(w, r)
 	}), nil
 }

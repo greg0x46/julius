@@ -320,7 +320,8 @@ func TestConcurrentRequestsAreBounded(t *testing.T) {
 
 func TestSlowRequestBodyIsBounded(t *testing.T) {
 	store, token := setup(t, dbtest.OpenSQLite(t))
-	handler, err := NewHandler(true, testConfig, store)
+	const timeout = 500 * time.Millisecond
+	handler, err := newHandler(true, testConfig, store, timeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +332,7 @@ func TestSlowRequestBodyIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(requestTimeout + 5*time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(timeout + 5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	// Send valid headers, but never finish the declared body.
