@@ -33,6 +33,16 @@ describe("useToday", () => {
     expect(day(result.current)).toBe("2026-10-24");
   });
 
+  // A sleeping machine pauses timers while the clock moves on.
+  it("catches up within a minute of waking from sleep", () => {
+    vi.setSystemTime(new Date(2026, 9, 22, 18, 0, 0));
+    const { result } = renderHook(() => useToday());
+
+    vi.setSystemTime(new Date(2026, 9, 23, 8, 0, 0));
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(day(result.current)).toBe("2026-10-23");
+  });
+
   it("rolls over the end of the month", () => {
     vi.setSystemTime(new Date(2026, 9, 31, 23, 59, 59));
     const { result } = renderHook(() => useToday());

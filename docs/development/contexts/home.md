@@ -168,9 +168,9 @@ Privacy mode removes the chart and date inspector.
   surplus never becomes spendable.
   Assumes spending at the end of each day. The cent math (`clampBRLAtZero`,
   `minBRL`, `divideBRLFloor`, which rejects negative values) lives in
-  `presentation/money.ts`. "Today" rolls over at midnight (`useToday`). The
-  React Query key is by value, so cards with an identical window share one
-  request. If a background refetch fails it keeps the last value; the error
+  `presentation/money.ts`. "Today" rolls over at midnight, or within a minute
+  of the machine waking up after it (`useToday`). The React Query key is by
+  value, so cards with an identical window share one request. If a background refetch fails it keeps the last value; the error
   state shows only with no data at all. Nothing is persisted.
 - `MonthBalancesCard` — "Saldo hoje" (`starting_balance`, the cash now) and
   "Em DD/MM" tagged "projetado" (the last point of the same month series:
