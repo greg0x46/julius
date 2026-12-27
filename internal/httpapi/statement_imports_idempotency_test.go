@@ -480,3 +480,65 @@ func TestStatementPriorIdentitiesDeduplicateAcrossFiles(t *testing.T) {
 		})
 	}
 }
+
+// eventQueries counts the reads of normalization_events, which has no index
+// on external_id: each one scans a table that grows with every sync.
+type eventQueries struct {
+	*sql.DB
+	n int
+}
+
+func (q *eventQueries) count(query string) {
+	if strings.Contains(query, "normalization_events") {
+		q.n++
+	}
+}
+func (q *eventQueries) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	q.count(query)
+	return q.DB.QueryContext(ctx, query, args...)
+}
+func (q *eventQueries) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	q.count(query)
+	return q.DB.QueryRowContext(ctx, query, args...)
+}
+
+func TestStatementIgnoredRowsAreLoadedOnce(t *testing.T) {
+	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
+		const rowLunch = `10/09/2026,12:00,Almoço,"-R$ 20,00",Cartão,"R$ 70,00"`
+		accountID, _ := importStatementFile(t, conn, flashFile(rowCafe, rowLunch), map[string]string{"new_account_name": "Flash refeições"})
+		// Lines 2 and 4 conflict on the balance; line 3 is new.
+		file := flashFile(
+			`09/09/2026,12:00,Café,"-R$ 10,00",Cartão,"R$ 80,00"`,
+			`09/09/2026,18:00,Padaria,"-R$ 5,00",Cartão,"R$ 75,00"`,
+			`10/09/2026,12:00,Almoço,"-R$ 20,00",Cartão,"R$ 55,00"`)
+		fields := map[string]string{"account_id": accountID, "ambiguous_line_2": "ignore", "ambiguous_line_4": "ignore"}
+		if _, counts := importStatementFile(t, conn, file, fields); counts.New != 1 || counts.Duplicate != 2 {
+			t.Fatalf("import: %+v", counts)
+		}
+		classify := func(file string) (importPreview, int) {
+			t.Helper()
+			q := &eventQueries{DB: conn}
+			p, err := makeStatementPreview(context.Background(), q, []byte(file), "synthetic.csv", "", accountID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p, q.n
+		}
+		p, queries := classify(file)
+		if p.Counts.Duplicate != 3 || p.Counts.Ambiguous != 0 || p.Counts.New != 0 || len(p.Conflicts) != 0 {
+			t.Fatalf("replay: %+v", p.Counts)
+		}
+		for i, ignored := range []bool{true, false, true} {
+			if got := reflect.DeepEqual(p.Rows[i].Warnings, []string{warnBalanceDiffers}); got != ignored {
+				t.Errorf("line %d warnings: %v", p.Rows[i].LineNumber, p.Rows[i].Warnings)
+			}
+		}
+		if queries != 1 {
+			t.Errorf("normalization_events was read %d times for one file, want 1", queries)
+		}
+		// The decision belongs to that file: another one asks again.
+		if p, _ = classify(file + rowDeposit + "\n"); p.Counts.Ambiguous != 2 {
+			t.Fatalf("other file: %+v", p.Counts)
+		}
+	})
+}

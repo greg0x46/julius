@@ -263,6 +263,31 @@ func matchStatementTransaction(ctx context.Context, q interface {
 	return different, false, nil
 }
 
+// ignoredStatementIDs loads the identities of the conflicts the owner chose to
+// ignore when importing this same file into the account. It is one query per
+// file: normalization_events has no index on external_id and grows with every
+// sync, so asking per row scans the whole table for each line.
+func ignoredStatementIDs(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, accountID, sha256 string) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT ne.external_id FROM normalization_events ne JOIN financial_transactions ft ON ft.id=ne.transaction_id
+ WHERE ft.account_id=? AND ne.outcome='unchanged' AND ne.external_id IS NOT NULL
+ AND ne.sync_run_id IN (SELECT sync_run_id FROM statement_imports WHERE account_id=? AND file_sha256=?)`, accountID, accountID, sha256)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+
 func classifyStatement(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -271,6 +296,13 @@ func classifyStatement(ctx context.Context, q interface {
 	legacySeen := map[string]int{}
 	p.Counts = importCounts{Total: len(p.Rows)}
 	p.Conflicts = map[int]statementConflict{}
+	var ignored map[string]bool
+	if accountID != "" {
+		var err error
+		if ignored, err = ignoredStatementIDs(ctx, q, accountID, p.SHA256); err != nil {
+			return err
+		}
+	}
 	for i := range p.Rows {
 		row := &p.Rows[i]
 		if row.Status == "invalid" {
@@ -291,25 +323,19 @@ func classifyStatement(ctx context.Context, q interface {
 		row.ContentHash = digest(row.Identity, row.Balance)
 		row.Status = "new"
 		if accountID != "" {
-			var ignored int
-			ignoredID := digest("statement-ignore", accountID, p.SHA256, fmt.Sprint(row.LineNumber))
-			err := q.QueryRowContext(ctx, `SELECT 1 FROM normalization_events ne JOIN financial_transactions ft ON ft.id=ne.transaction_id WHERE ft.account_id=? AND ne.external_id=? AND ne.outcome='unchanged' LIMIT 1`, accountID, ignoredID).Scan(&ignored)
-			if err == nil {
+			if ignored[digest("statement-ignore", accountID, p.SHA256, fmt.Sprint(row.LineNumber))] {
 				row.Status = "duplicate"
 				// Replaying an ignored conflict must not apply its balance.
 				row.Warnings = append(row.Warnings, warnBalanceDiffers)
 				p.Counts.Duplicate++
 				continue
 			}
-			if err != sql.ErrNoRows {
-				return err
-			}
 			// Deleted movements still match, so a deliberate deletion survives
 			// importing the same file again.
 			var oldBalance sql.NullString
 			var deleted bool
 			forcedID := digest("statement-v3", accountID, p.SHA256, fmt.Sprint(row.LineNumber))
-			err = q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, forcedID).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
+			err := q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, forcedID).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
 			if err == sql.ErrNoRows {
 				err = q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, row.Identity).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
 			}
