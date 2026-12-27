@@ -229,7 +229,7 @@ only when nothing could start.
 
 - `/configuracoes/conexoes` — connections of every provider (add, edit,
   activate/deactivate, sync a single one) and the run list/history, with a
-  sync-all action. Provider credentials are part of the connection's sheet:
+  sync-all action; the list polls while a run is in progress. Provider credentials are part of the connection's sheet:
   the Pluggy ones, shared by all its connections, are asked for when none are
   saved. `#flash`, where the Flash bookmark lands, opens the Flash connection.
 - `/configuracoes/conexoes/sync-runs/:id` — run detail, polling while it is in progress.
