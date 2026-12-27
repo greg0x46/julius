@@ -292,7 +292,7 @@ func listSyncedPositions(ctx context.Context, q Querier, scope positionScope) ([
 		}
 		position.CurrentUnitPrice = holding.Value
 		if holding.AsOfDate != nil {
-			day := Day(*holding.AsOfDate)
+			day := ProviderDay(*holding.AsOfDate)
 			position.ValuedOn = &day
 		}
 		createdAt, err := parseTimestamp(createdAtRaw)

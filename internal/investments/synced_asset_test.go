@@ -220,3 +220,19 @@ func TestYieldCacheServesEarlierDaysFromWhatItHoldsAndReloadsForLaterOnes(t *tes
 		t.Fatalf("to 22nd again = %s after %d loads, want 50 after 2: the held series covers it", got, counter.loads)
 	}
 }
+
+// An as-of stamp late in the Brazilian evening is already the next day in UTC;
+// the position must show the same day its quote is stored on.
+func TestSyncedPositionIsValuedOnTheProvidersDay(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := equity("10")
+	holding.AsOfDate = instant("2026-09-28T00:03:00Z")
+	id := f.addHolding(holding)
+	position, err := investments.GetPosition(f.ctx, f.conn, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if position.ValuedOn == nil || position.ValuedOn.Format(investments.DateLayout) != "2026-09-27" {
+		t.Fatalf("valued on = %v, want 2026-09-27", position.ValuedOn)
+	}
+}
