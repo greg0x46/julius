@@ -4,6 +4,44 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.24.7 — 2026-12-27
+
+### Fixes
+
+- **categories:** Categorize installments beside card entries without a description
+- **pluggy:** Retry a response cut off midway instead of rejecting it
+- **pluggy:** Read every page of an item's investments
+- **pluggy:** Retry transient authentication failures
+- **investments:** Keep a closed foreign position closed without a rate
+- **investments:** Date a synced position on the provider's day
+- **investments:** Date a reconciled provider movement on its own day
+- **investments:** Count the cash of a linked manual bank account
+- **investments:** Drop market prices when the quoted instrument changes
+- **timeline:** Date manual cash on the local day, not the UTC day
+- **timeline:** Keep unrealized past events out of the past balance
+- **timeline:** Anchor windows that do not contain today
+- **investments:** Stop loading the unused investment summary
+- **home:** Move to the new day after the machine sleeps
+- **transactions:** Resume the list when a category or inclusion write fails
+- **sync:** Refresh the sync history while a run is in progress
+- **reports:** Do not sign foreign-currency totals that display as zero
+- **frontend:** Focus the intended field when a drawer or popover opens
+- **frontend:** Read 1.500 as 1500 in manual account amounts
+- **frontend:** Accept transfer amounts typed without a leading zero
+- **frontend:** Name archived accounts and inactive categories in edit forms
+- **frontend:** Retry only the allocation after a payable link was created
+- **frontend:** Report a payment plan that failed to load
+- **frontend:** Follow the interface language in chart and scenario dates
+- **mcp:** Keep parallel write approval pages independent
+
+### Performance
+
+- **transactions:** Load the zone once and bills only for paid_at reports
+- **imports:** Load a file's ignored rows once per classification
+- **httpapi:** Let browsers cache the hashed frontend assets
+- **imports:** Use indexes for the per-row statement lookups
+- **ui:** Shrink the logo and the loading animation
+
 ## v0.24.6 — 2026-12-25
 
 ### Fixes
