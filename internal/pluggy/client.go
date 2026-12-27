@@ -78,10 +78,11 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// readBody reads at most maxResponseBytes; a larger body is an error.
-func readBody(r io.Reader) ([]byte, bool) {
-	content, _ := io.ReadAll(io.LimitReader(r, maxResponseBytes+1))
-	return content, len(content) <= maxResponseBytes
+// readBody reads at most maxResponseBytes; withinLimit is false for a larger
+// body. err means the connection dropped before the whole body arrived.
+func readBody(r io.Reader) (content []byte, withinLimit bool, err error) {
+	content, err = io.ReadAll(io.LimitReader(r, maxResponseBytes+1))
+	return content, len(content) <= maxResponseBytes, err
 }
 
 func (a *Adapter) authenticate(ctx context.Context) error {
@@ -103,9 +104,12 @@ func (a *Adapter) authenticate(ctx context.Context) error {
 		return &ProviderError{Code: "provider_unavailable", Stage: StageAuth, SafeMessage: "Financial provider is temporarily unavailable"}
 	}
 	defer resp.Body.Close()
-	content, withinLimit := readBody(resp.Body)
+	content, withinLimit, readErr := readBody(resp.Body)
 	if !withinLimit {
 		return &ProviderError{Code: "invalid_provider_payload", Stage: StageAuth, SafeMessage: "Financial provider authentication response was invalid"}
+	}
+	if readErr != nil {
+		return &ProviderError{Code: "provider_unavailable", Stage: StageAuth, SafeMessage: "Financial provider is temporarily unavailable"}
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized {
@@ -190,11 +194,28 @@ func (a *Adapter) read(
 			}
 		}
 
-		content, withinLimit := readBody(resp.Body)
+		content, withinLimit, readErr := readBody(resp.Body)
 		resp.Body.Close()
 		if !withinLimit {
 			return nil, "", &ProviderError{
 				Code: "invalid_provider_payload", Stage: stage, SafeMessage: "The provider returned data that could not be processed safely",
+				ExternalAccountID: externalAccountID,
+			}
+		}
+		if readErr != nil {
+			// A cut-off body is a network failure, not a malformed payload.
+			if ctx.Err() != nil {
+				return nil, "", ctx.Err()
+			}
+			lastNetErr = readErr
+			if attempt < a.config.MaxAttempts {
+				if err := a.sleep(ctx, time.Duration(attempt)*250*time.Millisecond); err != nil {
+					return nil, "", err
+				}
+				continue
+			}
+			return nil, "", &ProviderError{
+				Code: "provider_unavailable", Stage: stage, SafeMessage: "Financial provider is temporarily unavailable",
 				ExternalAccountID: externalAccountID,
 			}
 		}

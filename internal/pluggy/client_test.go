@@ -435,3 +435,48 @@ func TestAdapterBodyReadIsBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestAdapterRetriesABodyCutOffMidway(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		cutOff   int // responses cut off before a whole one
+		wantCode string
+	}{
+		{name: "recovers", cutOff: 1},
+		{name: "persistent", cutOff: 99, wantCode: "provider_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attempts := 0
+			mux := http.NewServeMux()
+			mux.HandleFunc("/auth", authHandler)
+			mux.HandleFunc("/accounts", func(w http.ResponseWriter, r *http.Request) {
+				attempts++
+				body := `{"results":[{"id":"acc-1"}]}`
+				if attempts <= tc.cutOff {
+					w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+					body = body[:10]
+				}
+				w.Write([]byte(body))
+			})
+			adapter, writer := newTestAdapter(t, mux)
+
+			page, err := adapter.GetAccounts(context.Background())
+			if tc.wantCode == "" {
+				if err != nil || len(page.Accounts) != 1 {
+					t.Fatalf("GetAccounts = %+v, %v; want the retried response", page, err)
+				}
+				if len(writer.envelopes) != 1 {
+					t.Errorf("persisted %d envelopes, want only the whole response", len(writer.envelopes))
+				}
+				return
+			}
+			var provErr *ProviderError
+			if !errors.As(err, &provErr) || provErr.Code != tc.wantCode {
+				t.Fatalf("err = %v, want code %s", err, tc.wantCode)
+			}
+			if attempts != 3 {
+				t.Errorf("attempts = %d, want 3", attempts)
+			}
+		})
+	}
+}
