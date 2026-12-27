@@ -405,3 +405,41 @@ func TestMCPWriteRuleToolSchemas(t *testing.T) {
 		t.Fatal("rule not applied")
 	}
 }
+
+// Two approval links open in the same browser must not invalidate each other.
+func TestMCPWriteApprovalsOpenInParallelTabs(t *testing.T) {
+	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
+		f := newWriteFixture(t, conn)
+		jar := map[string]*http.Cookie{}
+		var ids []string
+		for _, key := range []string{"synthetic-tab-1", "synthetic-tab-2"} {
+			out := f.call(t, "create_manual_transaction", map[string]any{"data": f.manual(), "idempotency_key": key})
+			u, err := url.Parse(out.ApprovalURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := oauthRequest(f.handler, "GET", u.RequestURI(), "", nil, "")
+			if w.Code != 200 {
+				t.Fatalf("preview: %d", w.Code)
+			}
+			for _, c := range w.Result().Cookies() {
+				jar[c.Name] = c // a browser keeps one value per name
+			}
+			ids = append(ids, out.RequestID)
+		}
+		for i, id := range ids {
+			form := url.Values{"request": {id}, "decision": {"deny"}}
+			r := httptest.NewRequest("POST", testConfig.PublicURL+"/oauth/write", strings.NewReader(form.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("Origin", testConfig.PublicURL)
+			for _, c := range jar {
+				r.AddCookie(c)
+			}
+			w := httptest.NewRecorder()
+			f.handler.ServeHTTP(w, r)
+			if w.Code != 200 || f.result(t, id).State != "denied" {
+				t.Fatalf("tab %d: %d %s", i+1, w.Code, w.Body)
+			}
+		}
+	})
+}

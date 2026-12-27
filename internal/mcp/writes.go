@@ -173,7 +173,9 @@ func (o *oauthServer) approveWrite(w http.ResponseWriter, r *http.Request) {
 		o.renderWrite(w, 200, id, a, "", "")
 		return
 	}
-	cookieName := o.csrfCookie() + "_write"
+	// One cookie per request: approval pages open in parallel must not
+	// overwrite each other's binding.
+	cookieName := o.csrfCookie() + "_write_" + tokenHash(id)[:16]
 	if r.Method == http.MethodGet {
 		csrf := randomToken()
 		a.CSRF = tokenHash(csrf)

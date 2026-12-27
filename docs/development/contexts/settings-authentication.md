@@ -284,7 +284,7 @@ and the authentication preference is checked before every OAuth request.
 | GET /oauth/authorize | Validates client, exact redirect, resource, scope and S256 challenge; renders owner consent |
 | POST /oauth/authorize | Checks bound cookie and Origin; explicit denial or fresh owner credentials plus explicit approval; redirects code/error with state and issuer |
 | POST /oauth/token | Form-encoded code exchange; consumes code atomically and validates client, redirect, resource, PKCE and owner revision |
-| GET/POST /oauth/write | Immutable write preview and one-time owner approval/denial; fresh credentials, Origin and browser CSRF binding |
+| GET/POST /oauth/write | Immutable write preview and one-time owner approval/denial; fresh credentials, Origin and browser CSRF binding (one cookie per request, so several pages can be open) |
 | POST /oauth/revoke | Form-encoded client ID/token; idempotent revocation of the connection belonging to that client/token |
 
 Migration `0007_mcp_oauth` adds `oauth_clients` and `oauth_grants` on both
