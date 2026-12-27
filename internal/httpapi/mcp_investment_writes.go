@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/greg0x46/julius/internal/investments"
+	"github.com/greg0x46/julius/internal/quotes"
 	"github.com/greg0x46/julius/internal/transactions"
 )
 
@@ -371,5 +372,7 @@ func executeMCPInvestmentWrite(ctx context.Context, conn *sql.DB, approved MCPWr
 	if err = tx.Commit(); err != nil {
 		return MCPWriteResult{}, err
 	}
+	// As in REST: the write may have left an asset without its prices.
+	quotes.RequestBackfill()
 	return result, nil
 }

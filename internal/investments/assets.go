@@ -12,6 +12,7 @@ import (
 
 	"github.com/greg0x46/julius/internal/db"
 	dbtypes "github.com/greg0x46/julius/internal/db/types"
+	"github.com/greg0x46/julius/internal/marketdata"
 )
 
 func assetCanonicalKey(name string, ticker *string, assetType string) string {
@@ -172,7 +173,19 @@ func CreateAsset(ctx context.Context, q Querier, in AssetInput) (Asset, error) {
 	return GetAsset(ctx, q, id)
 }
 
-func UpdateAsset(ctx context.Context, q Querier, id string, in AssetInput) (Asset, error) {
+// UpdateAsset is one transaction: prices dropped for another instrument must not
+// be lost when the edit itself fails.
+func UpdateAsset(ctx context.Context, conn *sql.DB, id string, in AssetInput) (Asset, error) {
+	var result Asset
+	err := mutateLedgerTransaction(ctx, conn, func(q *sql.Tx) error {
+		var err error
+		result, err = updateAsset(ctx, q, id, in)
+		return err
+	})
+	return result, err
+}
+
+func updateAsset(ctx context.Context, q Querier, id string, in AssetInput) (Asset, error) {
 	current, err := GetAsset(ctx, q, id)
 	if err != nil {
 		return Asset{}, err
@@ -203,6 +216,9 @@ func UpdateAsset(ctx context.Context, q Querier, id string, in AssetInput) (Asse
 			}
 		}
 	}
+	if err := dropOtherInstrumentQuotes(ctx, q, current, normalized.QuoteSource, normalized.QuoteSymbol, normalized.Ticker); err != nil {
+		return Asset{}, err
+	}
 	if _, err := q.ExecContext(ctx, `
 		UPDATE investment_assets
 		SET canonical_key = ?, name = ?, ticker = ?, asset_type = ?, asset_class = ?, currency_code = ?,
@@ -214,6 +230,50 @@ func UpdateAsset(ctx context.Context, q Querier, id string, in AssetInput) (Asse
 		return Asset{}, err
 	}
 	return GetAsset(ctx, q, id)
+}
+
+// quoteInstrument is what the quotes job asks the market for: the stored
+// symbol, else the ticker. False when there is no market or no valid symbol.
+func quoteInstrument(source, symbol, ticker *string) (marketdata.Instrument, bool) {
+	market, ok := marketdata.ParseMarket(derefOrEmpty(source))
+	if !ok {
+		return marketdata.Instrument{}, false
+	}
+	raw := derefOrEmpty(symbol)
+	if strings.TrimSpace(raw) == "" {
+		raw = derefOrEmpty(ticker)
+	}
+	instrument, err := marketdata.ParseInstrument(market, raw)
+	return instrument, err == nil
+}
+
+// dropOtherInstrumentQuotes removes the asset's market prices, and the
+// coverage that says they were fetched, when the asset is about to be quoted as
+// another instrument: they price something else, and the next run only
+// overwrites the days the new instrument trades. Prices from the sync or from a
+// purchase belong to the holding and stay.
+func dropOtherInstrumentQuotes(ctx context.Context, q Querier, current Asset, source, symbol, ticker *string) error {
+	next, ok := quoteInstrument(source, symbol, ticker)
+	if !ok {
+		return nil
+	}
+	previous, known := quoteInstrument(current.QuoteSource, current.QuoteSymbol, current.Ticker)
+	if !known {
+		// Quotes were off: the coverage still names what the prices are of.
+		coverage, err := GetQuoteCoverage(ctx, q, current.ID)
+		if err != nil || coverage == nil {
+			return err
+		}
+		previous = marketdata.Instrument{Market: marketdata.Market(coverage.Source), Symbol: coverage.Symbol}
+	}
+	if previous == next {
+		return nil
+	}
+	if _, err := q.ExecContext(ctx, `DELETE FROM investment_asset_quote_coverage WHERE asset_id = ?`, current.ID); err != nil {
+		return err
+	}
+	_, err := q.ExecContext(ctx, `DELETE FROM investment_asset_quotes WHERE asset_id = ? AND origin = ?`, current.ID, string(QuoteOriginMarket))
+	return err
 }
 
 func DeleteAsset(ctx context.Context, q Querier, id string) error {

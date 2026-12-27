@@ -336,7 +336,10 @@ what is already covered triggers no request.
 
 The range is keyed by the instrument (columns `source` = market and `symbol` =
 canonical symbol), not by the provider: changing the provider order or falling
-back does not refetch history; changing the asset's market or symbol does. The
+back does not refetch history; changing the asset's market or symbol does, and
+removes the previous instrument's `market` prices on save (`sync` and `issue`
+prices stay). Changing the code of a manual position changes the symbol too, when
+the symbol was derived from the code. The
 stored range is what was **requested**, not what was obtained: non-trading days
 are left without a price on purpose, and a stretch the provider does not serve
 is not requested again on every run. The exception is history from a fallback

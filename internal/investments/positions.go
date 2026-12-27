@@ -474,10 +474,22 @@ func UpdatePositionWithQuerier(ctx context.Context, q Querier, id string, in Pos
 	} else if exists {
 		return Position{}, ErrAssetAlreadyExists
 	}
+	// A quote symbol derived from the code follows it; one set apart stays.
+	quoteSymbol := asset.QuoteSymbol
+	if quoted, ok := quoteInstrument(asset.QuoteSource, asset.QuoteSymbol, asset.Ticker); ok {
+		byOldCode, oldOK := quoteInstrument(asset.QuoteSource, nil, asset.Ticker)
+		byNewCode, newOK := quoteInstrument(asset.QuoteSource, nil, in.Ticker)
+		if oldOK && newOK && quoted == byOldCode && byNewCode != byOldCode {
+			quoteSymbol = &byNewCode.Symbol
+		}
+	}
+	if err := dropOtherInstrumentQuotes(ctx, q, asset, asset.QuoteSource, quoteSymbol, in.Ticker); err != nil {
+		return Position{}, err
+	}
 	if _, err := q.ExecContext(ctx, `
-		UPDATE investment_assets SET canonical_key = ?, name = ?, ticker = ?, asset_type = ?, asset_class = ?, updated_at = ?
+		UPDATE investment_assets SET canonical_key = ?, name = ?, ticker = ?, asset_type = ?, asset_class = ?, quote_symbol = ?, updated_at = ?
 		WHERE id = ?`,
-		key, name, nullableString(trimOptional(in.Ticker)), assetType, assetClass,
+		key, name, nullableString(trimOptional(in.Ticker)), assetType, assetClass, nullableString(quoteSymbol),
 		db.FormatTime(time.Now()), *current.AssetID); err != nil {
 		return Position{}, err
 	}

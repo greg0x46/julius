@@ -554,3 +554,88 @@ func TestRefreshMissingPricesOnlyWhatHasNoPriceToday(t *testing.T) {
 		t.Errorf("PETR4 quotes = %+v, want the morning's 49 untouched", got)
 	}
 }
+
+// Correcting the instrument must not leave the wrong one's prices behind: not
+// today's, which would count as already priced, nor the ones on days the right
+// one does not trade.
+func TestChangingTheInstrumentDropsThePreviousMarketPrices(t *testing.T) {
+	today := date(2026, 10, 1)
+	for name, change := range map[string]func(*testing.T, context.Context, *sql.DB, investments.Asset, investments.Position){
+		"asset symbol": func(t *testing.T, ctx context.Context, conn *sql.DB, asset investments.Asset, _ investments.Position) {
+			ticker, source, symbol := "PETR4", string(marketdata.MarketB3), "VALE3"
+			if _, err := investments.UpdateAsset(ctx, conn, asset.ID, investments.AssetInput{
+				Name: asset.Name, Ticker: &ticker, AssetType: asset.AssetType, CurrencyCode: "BRL",
+				QuoteSource: &source, QuoteSymbol: &symbol,
+			}); err != nil {
+				t.Fatalf("UpdateAsset: %v", err)
+			}
+		},
+		"position code": func(t *testing.T, ctx context.Context, conn *sql.DB, _ investments.Asset, position investments.Position) {
+			ticker := "VALE3"
+			if _, err := investments.UpdatePosition(ctx, conn, position.ID, investments.PositionUpdate{
+				Name: position.Name, Ticker: &ticker, AssetType: position.AssetType,
+			}); err != nil {
+				t.Fatalf("UpdatePosition: %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			conn := newJobTestConn(t)
+			ticker, source, symbol := "PETR4", string(marketdata.MarketB3), "PETR4"
+			asset, err := investments.CreateAsset(ctx, conn, investments.AssetInput{
+				Name: "Ação", Ticker: &ticker, AssetType: "Ação", CurrencyCode: "BRL", QuoteSource: &source, QuoteSymbol: &symbol,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			position := mustOpenPosition(t, ctx, conn, "Corretora A", asset, date(2026, 9, 28))
+			fake := &fakeHistoryConnector{spot: map[string]decimal.Decimal{"PETR4": decimal.NewFromInt(500), "VALE3": decimal.NewFromInt(60)}}
+			service := marketdata.New(fake)
+			if _, err := RefreshMissing(ctx, conn, service, today); err != nil {
+				t.Fatal(err)
+			}
+			mustRefreshHistory(t, ctx, conn, service, today)
+			synced := investments.AssetQuote{AssetID: asset.ID, QuotedOn: date(2026, 9, 27), Price: decimal.NewFromInt(59),
+				Source: investments.QuoteSourcePluggy, Origin: investments.QuoteOriginSync}
+			if err := investments.UpsertAssetQuote(ctx, conn, synced); err != nil {
+				t.Fatal(err)
+			}
+
+			change(t, ctx, conn, asset, position)
+
+			if got := quotesOf(t, ctx, conn, asset.ID); len(got) != 1 || got[0].Origin != investments.QuoteOriginSync {
+				t.Errorf("quotes after the change = %+v, want only the synced one", got)
+			}
+			if _, err := RefreshMissing(ctx, conn, service, today); err != nil {
+				t.Fatal(err)
+			}
+			if got := currentPosition(t, ctx, conn, position.ID).CurrentValue; !got.Equal(decimal.NewFromInt(600)) {
+				t.Errorf("value = %s, want 10 × VALE3 at 60", got)
+			}
+		})
+	}
+}
+
+// Edits that keep the instrument keep its prices.
+func TestEditingAnAssetWithoutChangingTheInstrumentKeepsItsPrices(t *testing.T) {
+	ctx := context.Background()
+	conn := newJobTestConn(t)
+	asset := mustCreateTickerAsset(t, ctx, conn, "Petrobras PN", "PETR4.SA", "Ação", string(marketdata.MarketB3))
+	mustOpenPosition(t, ctx, conn, "Corretora A", asset, date(2026, 9, 28))
+	mustRefreshHistory(t, ctx, conn, marketdata.New(&fakeHistoryConnector{}), date(2026, 10, 1))
+	before := len(quotesOf(t, ctx, conn, asset.ID))
+	source, symbol := string(marketdata.MarketB3), "PETR4"
+	for _, in := range []investments.AssetInput{
+		{Name: "Petrobras", Ticker: asset.Ticker, AssetType: asset.AssetType, QuoteSource: &source, QuoteSymbol: &symbol},
+		{Name: "Petrobras", Ticker: asset.Ticker, AssetType: asset.AssetType},
+		{Name: "Petrobras", Ticker: asset.Ticker, AssetType: asset.AssetType, QuoteSource: &source, QuoteSymbol: &symbol},
+	} {
+		if _, err := investments.UpdateAsset(ctx, conn, asset.ID, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := len(quotesOf(t, ctx, conn, asset.ID)); before == 0 || after != before {
+		t.Fatalf("quotes = %d, want the %d there were", after, before)
+	}
+}
