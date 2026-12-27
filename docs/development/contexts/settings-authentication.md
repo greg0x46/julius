@@ -88,6 +88,8 @@ endpoints. No session: 401; database failure: 503. Static files and `/health`
 are public. The legacy setup/unlock routes are not registered. Writes,
 including login, require the configured Origin and `X-Julius-Request: 1`
 (403 otherwise), with no CORS. `/api` responses get `Cache-Control: no-store`.
+Existing files under `/assets/` have content-hashed names and are cached for a
+year as `immutable`; the SPA document and other static files are `no-cache`.
 Login limits budgets of *failed* credential checks (`auth.Limiter`, fixed
 one-minute windows, in bounded memory): five per normalized email plus thirty
 globally. The budget is checked first and only a rejected check is recorded, so

@@ -44,7 +44,7 @@ func newTestServerWithMarket(t *testing.T, market *marketdata.Service) (*httptes
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	frontend := fstest.MapFS{"index.html": {Data: []byte("<html>spa</html>")}, "assets/app.js": {Data: []byte("console.log(1)")}}
+	frontend := fstest.MapFS{"index.html": {Data: []byte("<html>spa</html>")}, "assets/app.js": {Data: []byte("console.log(1)")}, "theme-init.js": {Data: []byte("theme()")}}
 	master := bytes.Repeat([]byte{42}, 32)
 	store := auth.NewStore(conn)
 	if err := store.Initialize(context.Background(), "owner@example.com", testPassword, master, nil); err != nil {
@@ -895,6 +895,24 @@ func TestSPAFallbackAndAssetsAndUnknownAPI(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != 404 {
 			t.Errorf("reserved %s: status=%d, want 404", path, resp.StatusCode)
+		}
+	}
+}
+
+func TestStaticCacheHeaders(t *testing.T) {
+	srv, _ := newTestServer(t)
+	for path, want := range map[string]string{
+		"/assets/app.js":      "public, max-age=31536000, immutable",
+		"/":                   "no-cache",
+		"/transactions":       "no-cache",
+		"/theme-init.js":      "no-cache", // not hashed
+		"/assets/old-hash":    "no-cache", // SPA fallback
+		"/assets/old-hash.js": "",         // a 404 must not be kept for a year
+	} {
+		resp := doJSON(t, http.MethodGet, srv.URL+path, nil)
+		resp.Body.Close()
+		if got := resp.Header.Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control = %q, want %q", path, got, want)
 		}
 	}
 }

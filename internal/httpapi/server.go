@@ -261,6 +261,7 @@ func spaHandler(frontend fs.FS) http.Handler {
 				info, statErr := f.Stat()
 				f.Close()
 				if statErr == nil && !info.IsDir() {
+					w.Header().Set("Cache-Control", staticCacheControl(requestedPath))
 					fileServer.ServeHTTP(w, r)
 					return
 				}
@@ -286,7 +287,17 @@ func spaHandler(frontend fs.FS) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", staticCacheControl("index.html"))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(index)
 	})
+}
+
+// staticCacheControl lets browsers keep the build's assets, whose names carry
+// a content hash. Everything else keeps its name across releases.
+func staticCacheControl(name string) string {
+	if strings.HasPrefix(name, "assets/") {
+		return "public, max-age=31536000, immutable"
+	}
+	return "no-cache"
 }
