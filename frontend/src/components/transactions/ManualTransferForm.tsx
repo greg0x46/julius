@@ -7,13 +7,16 @@ import { createTransfer, type TransferMovement } from "../../api/transfers";
 import { invalidateAfterTransactionChange } from "../../api/queryKeys";
 import { useAccounts } from "../../hooks/useAccounts";
 import { useTimezone } from "../../hooks/useTimezone";
+import { isPositiveDecimal } from "../../presentation/decimal";
 import { transferRate } from "../../presentation/transferRate";
 import { FormDrawer } from "../forms/FormDrawer";
 import { FormField } from "../forms/FormField";
 import { MoneyInput } from "../forms/MoneyInput";
 import { TransferDetail } from "./TransferDetail";
 
-const positive = (value: string) => /^(0|[1-9]\d*)(\.\d+)?$/.test(value) && /[1-9]/.test(value);
+const positive = (value: string) => isPositiveDecimal(value);
+/** MoneyInput hands over what was typed (".5", "0010", "10."); keep the digits, well formed. */
+const normalized = (value: string) => value.replace(/^0+(?=\d)/, "").replace(/^\./, "0.").replace(/\.$/, "");
 
 export function ManualTransferForm({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const { t } = useTranslation();
@@ -23,13 +26,14 @@ export function ManualTransferForm({ onClose, onCreated }: { onClose: () => void
   const active = accounts.accounts.filter((account) => account.origin === "manual" && !account.archived_at);
   const [sourceId, setSourceId] = useState<string>();
   const [destinationId, setDestinationId] = useState<string>();
-  const [sent, setSent] = useState("");
-  const [received, setReceived] = useState("");
-  const [fee, setFee] = useState("");
+  const [sentText, setSent] = useState("");
+  const [receivedText, setReceived] = useState("");
+  const [feeText, setFee] = useState("");
   const [date, setDate] = useState(() => todayIn(timezone));
   const [description, setDescription] = useState(() => t("transferBetweenAccounts"));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const sent = normalized(sentText), received = normalized(receivedText), fee = normalized(feeText);
   const source = active.find((account) => account.id === sourceId);
   const destination = active.find((account) => account.id === destinationId);
   const ready = !!source && !!destination && positive(sent) && positive(received) && description.trim() !== "" && (fee === "" || positive(fee));
@@ -54,12 +58,12 @@ export function ManualTransferForm({ onClose, onCreated }: { onClose: () => void
     {accounts.error && <Alert type="error" message={t("accountsConsultError")} />}
     {!accounts.isLoading && !accounts.error && active.length < 2 && <Alert type="info" message={t("twoManualAccountsRequired")} />}
     <FormField label={t("sourceAccount")} htmlFor="transfer-source-account"><Select id="transfer-source-account" value={sourceId} options={options(destinationId)} onChange={setSourceId} disabled={saving} showSearch optionFilterProp="label" /></FormField>
-    {amountField("transfer-sent", t("amountSent"), source?.currency_code ?? "BRL", sent, setSent)}
+    {amountField("transfer-sent", t("amountSent"), source?.currency_code ?? "BRL", sentText, setSent)}
     <FormField label={t("destinationAccount")} htmlFor="transfer-destination-account"><Select id="transfer-destination-account" value={destinationId} options={options(sourceId)} onChange={setDestinationId} disabled={saving} showSearch optionFilterProp="label" /></FormField>
-    {amountField("transfer-received", t("amountReceived"), destination?.currency_code ?? "BRL", received, setReceived)}
+    {amountField("transfer-received", t("amountReceived"), destination?.currency_code ?? "BRL", receivedText, setReceived)}
     <FormField label={t("date")} htmlFor="transfer-date"><DatePicker id="transfer-date" value={date} onChange={(next) => next && setDate(next)} allowClear={false} disabled={saving} /></FormField>
     <FormField label={t("description")} htmlFor="transfer-description"><Input id="transfer-description" value={description} onChange={(event) => setDescription(event.target.value)} disabled={saving} /></FormField>
-    {amountField("transfer-manual-fee", t("optionalRecordedFee"), source?.currency_code ?? "BRL", fee, setFee, t("recordedFeeHint"))}
+    {amountField("transfer-manual-fee", t("optionalRecordedFee"), source?.currency_code ?? "BRL", feeText, setFee, t("recordedFeeHint"))}
     {source && destination && positive(sent) && positive(received) && <TransferDetail transfer={{ id: "", source: movement(source, `-${sent}`), destination: movement(destination, received), effective_rate: transferRate(sent, received), fee: positive(fee) ? movement(source, `-${fee}`) : null }} />}
   </FormDrawer>;
 }

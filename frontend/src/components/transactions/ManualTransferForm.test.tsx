@@ -47,6 +47,23 @@ describe("ManualTransferForm", () => {
       expect(input).toHaveValue("123");
     }
   });
+  it("accepts an amount typed without the leading zero", async () => {
+    const user = userEvent.setup();
+    vi.mocked(accounts.listAccounts).mockResolvedValue([source, destination]);
+    vi.mocked(transfers.createTransfer).mockResolvedValue({} as transfers.AccountTransfer);
+    render(<QueryTestProvider><ManualTransferForm onClose={vi.fn()} onCreated={vi.fn()} /></QueryTestProvider>);
+    await user.click(await screen.findByRole("combobox", { name: "Conta de origem" }));
+    await user.click(await screen.findByText("Conta BRL · BRL"));
+    await user.click(screen.getByRole("combobox", { name: "Conta de destino" }));
+    await user.click(await screen.findByText("Conta USD · USD"));
+    await user.type(screen.getByRole("textbox", { name: "Valor enviado" }), ",50");
+    await user.type(screen.getByRole("textbox", { name: "Valor recebido" }), "0010,");
+    await user.click(screen.getByRole("button", { name: "Criar transferência" }));
+    await waitFor(() => expect(transfers.createTransfer).toHaveBeenCalledWith({
+      source: expect.objectContaining({ amount: "-0.50" }),
+      destination: expect.objectContaining({ amount: "10" }),
+    }));
+  });
   it("explains the prerequisite when fewer than two manual accounts exist", async () => {
     vi.mocked(accounts.listAccounts).mockResolvedValue([source, bankAccount]);
     render(<QueryTestProvider><ManualTransferForm onClose={vi.fn()} onCreated={vi.fn()} /></QueryTestProvider>);
