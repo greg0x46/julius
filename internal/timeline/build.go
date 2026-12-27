@@ -252,7 +252,7 @@ func realEntries(ctx context.Context, q Querier, items []transactions.Item, refe
 // unwalked: before reference — the past half of the series, where the re-dating
 // is a substitute for a payment that is no longer hypothetical; buildPoints
 // must not walk those (see cashEntries); BuildSeries adds the movements of
-// accounts whose balance is unknown. dueOnReference: on reference itself —
+// accounts whose balance is unknown and planned events that never happened. dueOnReference: on reference itself —
 // whether it was paid yet is unknown here, so they are walked like any future
 // bill (a payment already made shows as a real bank leg in cash plus a card
 // leg that cancels the purchases) but anchored as not-yet-in-cash; see
@@ -362,6 +362,11 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 		// for a future adapter to accidentally reintroduce double counting.
 		if event.Realized {
 			continue
+		}
+		// Dated in the past with no transaction behind it, the event moved no
+		// money: it stays listed but cannot be reversed out of the balance.
+		if event.Date.Before(reference) {
+			bills.unwalked[event.EventKey] = true
 		}
 		scenarioID := event.ScenarioID
 		entries = append(entries, Entry{

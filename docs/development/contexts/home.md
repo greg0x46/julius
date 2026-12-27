@@ -92,8 +92,10 @@ installment, scenario) and a card bill due today have not moved money yet, and
 are walked as future entries (`awaitingCash` in `build.go`). A bill due today
 that was already paid cancels out (real bank leg in cash + card leg with the
 same due date cancelling the purchases); bills due before the reference date
-are still treated as paid (`cashEntries`). `StartingBalance` remains the cash
-as of now.
+are still treated as paid (`cashEntries`). A planned event dated before the
+reference day that no transaction realized moved no money: it stays in `Entries`
+and in the projected totals, but does not change the past curve.
+`StartingBalance` remains the cash as of now.
 
 Each `Entry` carries two readings of the same money. The balance curve
 (`Points`) uses `Amount` and includes every movement that moved cash — the
