@@ -402,19 +402,39 @@ func (a *Adapter) GetAccounts(ctx context.Context) (AccountsPage, error) {
 	return AccountsPage{RawImportID: rawImportID, Accounts: accounts, Rejections: rejections}, nil
 }
 
-// GetInvestments mirrors GetAccounts for the Investments product.
+// GetInvestments fetches every holding of the item. Like /bills, the endpoint
+// pages by number, so one page is not the whole portfolio.
 func (a *Adapter) GetInvestments(ctx context.Context) (InvestmentsPage, error) {
-	payload, rawImportID, err := a.read(ctx, ScopeInvestments, "/investments?itemId="+url.QueryEscape(a.config.ItemID), StageInvestments, 1, nil)
-	if err != nil {
-		return InvestmentsPage{}, err
+	var all InvestmentsPage
+	for pageNumber := 1; pageNumber <= a.config.MaxPagesPerAccount; pageNumber++ {
+		path := "/investments?itemId=" + url.QueryEscape(a.config.ItemID) + "&page=" + strconv.Itoa(pageNumber)
+		payload, rawImportID, err := a.read(ctx, ScopeInvestments, path, StageInvestments, pageNumber, nil)
+		if err != nil {
+			return InvestmentsPage{}, err
+		}
+		if pageNumber == 1 {
+			all.RawImportID = rawImportID
+		}
+		investments, rejections, err := mapInvestmentsPage(payload)
+		var marker pageMarker
+		if err == nil {
+			marker, err = readPageMarker(payload)
+		}
+		if err != nil {
+			var mapErr *MappingError
+			errors.As(err, &mapErr)
+			return InvestmentsPage{}, &ProviderError{Code: mapErr.Code, Stage: StageInvestments, SafeMessage: mapErr.SafeMessage, RawImportID: &rawImportID}
+		}
+		all.Investments = append(all.Investments, investments...)
+		all.Rejections = append(all.Rejections, rejections...)
+		if marker.isLast() {
+			return all, nil
+		}
 	}
-	investments, rejections, err := mapInvestmentsPage(payload)
-	if err != nil {
-		var mapErr *MappingError
-		errors.As(err, &mapErr)
-		return InvestmentsPage{}, &ProviderError{Code: mapErr.Code, Stage: StageInvestments, SafeMessage: mapErr.SafeMessage, RawImportID: &rawImportID}
+	return InvestmentsPage{}, &ProviderError{
+		Code: "invalid_provider_payload", Stage: StageInvestments,
+		SafeMessage: "Provider exceeded the safe pagination limit", RawImportID: &all.RawImportID,
 	}
-	return InvestmentsPage{RawImportID: rawImportID, Investments: investments, Rejections: rejections}, nil
 }
 
 // pageCapExceeded is what a page-numbered read answers with when it runs out

@@ -204,6 +204,33 @@ func TestAdapterGetInvestmentsHappyPath(t *testing.T) {
 	}
 }
 
+func TestAdapterGetInvestmentsPaginatesByPageNumber(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/auth", authHandler)
+	mux.HandleFunc("/investments", func(w http.ResponseWriter, r *http.Request) {
+		page := 1
+		if r.URL.Query().Get("page") == "2" {
+			page = 2
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"page": page, "totalPages": 2,
+			"results": []map[string]any{{"id": fmt.Sprintf("inv-%d", page)}},
+		})
+	})
+	adapter, writer := newTestAdapter(t, mux)
+
+	page, err := adapter.GetInvestments(context.Background())
+	if err != nil {
+		t.Fatalf("GetInvestments: %v", err)
+	}
+	if len(page.Investments) != 2 || page.Investments[0].ExternalID != "inv-1" || page.Investments[1].ExternalID != "inv-2" {
+		t.Fatalf("Investments = %+v, want one holding from each page", page.Investments)
+	}
+	if page.RawImportID != "raw-1" || len(writer.envelopes) != 2 || writer.envelopes[1].PageSequence != 2 {
+		t.Errorf("raw import %q, envelopes = %+v", page.RawImportID, writer.envelopes)
+	}
+}
+
 func TestAdapterGetInvestmentTransactionsHappyPath(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth", authHandler)
