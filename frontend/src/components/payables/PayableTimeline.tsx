@@ -5,7 +5,7 @@ import { PlusOutlined } from "../ui/icons";
 import { Alert, Button, DatePicker, Flex, InputNumber, Radio, Skeleton, Typography } from "../ui";
 import type { CalendarDate } from "../../presentation/calendar";
 import { todayIn } from "../../presentation/timezone";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type {
   Cadence,
@@ -238,6 +238,8 @@ export function PayableTimeline({
   const [selectedInstallmentId, setSelectedInstallmentId] = useState<string | null>(null);
   const [linkSubmitting, setLinkSubmitting] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+  // Linked in an attempt whose allocation then failed: a retry must not link it again.
+  const createdLink = useRef<PayableLink | null>(null);
 
   // A write started from a `···` or a confirm: the inline alert stays where
   // the timeline is, and a toast says it too — the alert alone can be out of
@@ -328,16 +330,18 @@ export function PayableTimeline({
     setLinkError(null);
     setLinkSubmitting(true);
     try {
-      const link = await onLinkTransaction(selectedCandidateId);
+      const link =
+        createdLink.current?.transaction_id === selectedCandidateId
+          ? createdLink.current
+          : await onLinkTransaction(selectedCandidateId);
+      createdLink.current = link;
       if (selectedInstallmentId !== null) {
         await plan.allocateRealization({
           transactionId: selectedInstallmentId,
           write: { payable_link_id: link.id, allocated_amount: link.linked_amount },
         });
       }
-      setSelectedCandidateId(null);
-      setSelectedInstallmentId(null);
-      setAddPaymentOpen(false);
+      closeAddPayment();
       feedback.success(t("transactionLinked"));
     } catch (error) {
       setLinkError(errorMessage(error, t("linkTransactionError")));
@@ -351,6 +355,7 @@ export function PayableTimeline({
     setSelectedCandidateId(null);
     setSelectedInstallmentId(null);
     setLinkError(null);
+    createdLink.current = null;
   };
 
   // The same section the loaded timeline fills, so the page does not jump.

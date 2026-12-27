@@ -1,20 +1,23 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { PayableTimeline } from "./PayableTimeline";
 
 const generateInstallments = vi.hoisted(() => vi.fn());
+const allocateRealization = vi.hoisted(() => vi.fn());
+const planTransactions = vi.hoisted((): unknown[] => []);
 
 vi.mock("../../hooks/usePayablePlan", () => ({
   usePayablePlan: () => ({
-    plan: { id: "plan", transactions: [] },
+    plan: { id: "plan", transactions: planTransactions, accumulated_deviation: "0.00" },
     isLoading: false,
     error: null,
     isCreating: false,
     isGenerating: false,
     generateInstallments,
+    allocateRealization,
   }),
 }));
 
@@ -87,4 +90,45 @@ it("translates plan controls and validation when the language changes", async ()
   await userEvent.click(screen.getByRole("button", { name: "Generate installments" }));
   expect(screen.getByText("Enter the number of installments.")).toBeVisible();
   localStorage.removeItem("julius.language");
+});
+
+it("retries only the allocation when the transaction was already linked", async () => {
+  planTransactions.push({
+    id: "installment", scenario_id: "plan", description: "Parcela 1/2", amount: "50.00", projected_at: "2026-10-10",
+    category: null, status: "projetada", realizations: [],
+  });
+  onTestFinished(() => void planTransactions.splice(0));
+  allocateRealization.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+  const onLinkTransaction = vi.fn().mockResolvedValue({
+    id: "link", transaction_id: "transaction", linked_amount: "50.00", linked_at: "2026-10-10T12:00:00Z",
+  });
+  render(
+    <MemoryRouter>
+      <PayableTimeline
+        payableId="44444444-4444-4444-8444-444444444444"
+        kind="debt"
+        links={[]}
+        search=""
+        onSearchChange={vi.fn()}
+        candidates={[{ id: "transaction", occurred_at: "2026-10-10T12:00:00Z", description: "PIX", account_name: "Conta", effective_money: { value: "-50.00", currency_code: "BRL" } }]}
+        isSearching={false}
+        isLinking={false}
+        onLinkTransaction={onLinkTransaction}
+        onUnlinkTransaction={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Adicionar pagamento" }));
+  const pickers = within(screen.getByRole("dialog")).getAllByRole("combobox");
+  await user.click(pickers[0]!);
+  await user.click(await screen.findByRole("option", { name: /PIX/ }));
+  await user.click(pickers[1]!);
+  await user.click(await screen.findByRole("option", { name: /Parcela/ }));
+  await user.click(screen.getByRole("button", { name: "Vincular" }));
+  await waitFor(() => expect(allocateRealization).toHaveBeenCalledTimes(1));
+  await user.click(await screen.findByRole("button", { name: "Vincular" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(allocateRealization).toHaveBeenCalledTimes(2);
+  expect(onLinkTransaction).toHaveBeenCalledTimes(1);
 });
