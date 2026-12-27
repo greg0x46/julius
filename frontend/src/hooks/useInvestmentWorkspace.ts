@@ -14,7 +14,6 @@ import {
   deleteInvestmentPosition,
   deleteInvestmentReconciliation,
   deleteInvestmentTransfer,
-  getInvestmentSummary,
   listInvestmentAccounts,
   listInvestmentOperations,
   listInvestmentPositions,
@@ -38,13 +37,13 @@ export const investmentWorkspaceQueryKey = queryKeys.investmentWorkspace;
 /**
  * The investment ledger has a deliberately small, connected set of views.
  * One workspace cache keeps a new operation, its cash balance and the
- * summary moving together instead of leaving stale figures in another
+ * period report moving together instead of leaving stale figures in another
  * tab of the same page.
  */
 export function useInvestmentWorkspace({ enabled = true }: { enabled?: boolean } = {}) {
   const queryClient = useQueryClient();
   // `enabled` lets a component that only sometimes needs the ledger (the
-  // transaction drawer's reconciliation panel) mount without firing six
+  // transaction drawer's reconciliation panel) mount without firing its
   // requests; mutations stay available regardless.
   const accountsQuery = useQuery({
     queryKey: queryKeys.investmentWorkspacePart("accounts"),
@@ -64,11 +63,6 @@ export function useInvestmentWorkspace({ enabled = true }: { enabled?: boolean }
   const reconciliationsQuery = useQuery({
     queryKey: queryKeys.investmentWorkspacePart("reconciliations"),
     queryFn: ({ signal }) => listInvestmentReconciliations({}, signal),
-    enabled,
-  });
-  const summaryQuery = useQuery({
-    queryKey: queryKeys.investmentWorkspacePart("summary"),
-    queryFn: ({ signal }) => getInvestmentSummary(signal),
     enabled,
   });
 
@@ -146,7 +140,6 @@ export function useInvestmentWorkspace({ enabled = true }: { enabled?: boolean }
       positionsQuery.refetch(),
       operationsQuery.refetch(),
       reconciliationsQuery.refetch(),
-      summaryQuery.refetch(),
     ]);
   };
 
@@ -155,25 +148,21 @@ export function useInvestmentWorkspace({ enabled = true }: { enabled?: boolean }
     positions: positionsQuery.data ?? [],
     operations: operationsQuery.data ?? [],
     reconciliations: reconciliationsQuery.data ?? [],
-    summary: summaryQuery.data ?? null,
     isLoading:
       accountsQuery.isLoading ||
       positionsQuery.isLoading ||
       operationsQuery.isLoading ||
-      reconciliationsQuery.isLoading ||
-      summaryQuery.isLoading,
+      reconciliationsQuery.isLoading,
     isFetching:
       accountsQuery.isFetching ||
       positionsQuery.isFetching ||
       operationsQuery.isFetching ||
-      reconciliationsQuery.isFetching ||
-      summaryQuery.isFetching,
+      reconciliationsQuery.isFetching,
     error:
       accountsQuery.error ??
       positionsQuery.error ??
       operationsQuery.error ??
-      reconciliationsQuery.error ??
-      summaryQuery.error,
+      reconciliationsQuery.error,
     refetch,
     createAccount: createAccountMutation.mutateAsync,
     updateAccount: updateAccountMutation.mutateAsync,

@@ -64,7 +64,6 @@ export function GeneralSettingsPage() {
         queryKeys.timeline,
         queryKeys.netWorth,
         queryKeys.transactions,
-        queryKeys.investmentWorkspacePart("summary"),
         queryKeys.investmentPeriod,
       ]) {
         await client.cancelQueries({ queryKey });

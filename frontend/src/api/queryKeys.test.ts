@@ -47,7 +47,7 @@ describe("queryKeys values", () => {
     expect(queryKeys.payableTotalOwed).toEqual(["payables", "total-owed"]);
     expect(queryKeys.accountCards("a1")).toEqual(["accounts", "a1", "cards"]);
     expect(queryKeys.accountBills("a1")).toEqual(["accounts", "a1", "bills"]);
-    expect(queryKeys.investmentWorkspacePart("summary")).toEqual(["investmentWorkspace", "summary"]);
+    expect(queryKeys.investmentWorkspacePart("positions")).toEqual(["investmentWorkspace", "positions"]);
     expect(
       queryKeys.investmentPeriodFor({ from: null, to: "2026-10-01", groupBy: "account", source: null }),
     ).toEqual(["investmentWorkspace", "period", { from: null, to: "2026-10-01", groupBy: "account", source: null }]);

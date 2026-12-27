@@ -92,6 +92,15 @@ afterEach(() => {
 });
 
 describe("InvestmentsPage period view", () => {
+  // /api/investment-summary answers 503 without an exchange rate; nothing here shows its figures.
+  it("does not depend on the investment summary report", async () => {
+    vi.mocked(portfolioApi.getInvestmentSummary).mockRejectedValue(new Error("no exchange rate"));
+    renderPage();
+    await screen.findByRole("region", { name: /Carteira em/ });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Contas" })).toBeEnabled());
+    expect(portfolioApi.getInvestmentSummary).not.toHaveBeenCalled();
+  });
+
   it("asks the backend for the chosen period, grouped by class", async () => {
     renderPage();
     await screen.findByRole("region", { name: /Carteira em 30\/09\/2025/ });

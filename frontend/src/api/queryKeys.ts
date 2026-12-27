@@ -52,7 +52,7 @@ export const queryKeys = {
   investmentTransactionsOf: (positionId: string) =>
     [...roots.investmentTransactions, positionId] as const,
   investmentWorkspacePart: (
-    part: "accounts" | "positions" | "operations" | "reconciliations" | "summary",
+    part: "accounts" | "positions" | "operations" | "reconciliations",
   ) => [...roots.investmentWorkspace, part] as const,
   // Under the workspace root so every ledger/asset write refreshes it too.
   investmentPeriod: [...roots.investmentWorkspace, "period"] as const,
