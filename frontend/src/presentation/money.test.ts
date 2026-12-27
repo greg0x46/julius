@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import vectors from "../../../testdata/money_precision.json";
 import { roundDecimal } from "./decimal";
 
-import { clampBRLAtZero, divideBRLFloor, minBRL, formatBRL, formatMoney, formatToneBRL, moneyTone, subtractBRL, sumBRL } from "./money";
+import { clampBRLAtZero, divideBRLFloor, minBRL, formatBRL, formatMoney, formatToneBRL, moneyTone, subtractBRL, sumBRL, formatReportMoney, formatToneReportMoney } from "./money";
 
 describe("divideBRLFloor", () => {
   it("drops the leftover fraction of a cent", () => {
@@ -90,5 +90,13 @@ describe("shared monetary precision policy", () => {
   it("does not sign or tint a BRL value that displays as zero", () => {
     expect(formatToneBRL("-0.004", "balance")).toBe("R$\u00a00,00");
     expect(moneyTone("0.004", "flow", "inflow")).toEqual({ sign: "", color: "neutral" });
+  });
+
+  it("does not sign a foreign-currency report figure that displays as zero", () => {
+    expect(formatReportMoney("-0.004", "USD")).toBe("USD\u00a00,00");
+    expect(formatToneReportMoney("0.004", "USD", "result")).toBe("USD\u00a00,00");
+    expect(formatToneReportMoney("-0.004", "USD", "flow")).toBe("USD\u00a00,00");
+    expect(formatReportMoney("-0.005", "USD")).toBe("-USD\u00a00,01");
+    expect(formatToneReportMoney("0.005", "USD", "result")).toBe("+USD\u00a00,01");
   });
 });

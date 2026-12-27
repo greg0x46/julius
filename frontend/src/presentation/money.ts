@@ -33,7 +33,8 @@ export function formatBRL(value: string): string {
 export function formatToneReportMoney(value: string, currencyCode: string, kind: MoneyToneKind, direction?: MoneyDirection): string {
   if (valuesHidden()) return mask;
   const magnitude = formatReportMoney(value.trim().replace(/^-/, ""), currencyCode);
-  if (kind === "flow" || kind === "result") return `${moneyTone(value, kind, direction, currencyCode).sign}${magnitude}`;
+  // The sign follows the two decimals shown, whatever the currency.
+  if (kind === "flow" || kind === "result") return `${moneyTone(roundDecimal(value, 2), kind, direction, currencyCode).sign}${magnitude}`;
   return isZeroDecimal(roundDecimal(value, 2)) || !value.trim().startsWith("-") ? magnitude : `-${magnitude}`;
 }
 
@@ -138,7 +139,7 @@ export function formatSignedBRL(value: string, classification: MoneyDirection): 
 /** Consolidated figures keep the same two-decimal presentation in every currency. */
 export function formatReportMoney(value: string, currencyCode: string): string {
   if (valuesHidden()) return mask;
-  return currencyCode === "BRL"
-    ? formatBRL(value)
-    : `${value.startsWith("-") ? "-" : ""}${currencyCode}\u00a0${fixedTwo(value).replace("-", "")}`;
+  if (currencyCode === "BRL") return formatBRL(value);
+  const rounded = roundDecimal(value, 2);
+  return `${rounded.startsWith("-") ? "-" : ""}${currencyCode}\u00a0${fixedTwo(rounded)}`;
 }
