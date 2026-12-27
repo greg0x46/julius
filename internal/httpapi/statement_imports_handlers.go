@@ -155,6 +155,8 @@ func sameStatementBalance(stored, incoming string) bool {
 // matchesSyncedMovement says whether a connection probably brought the same
 // movement. The file has no seconds, so the whole minute is searched, and Flash
 // may have shared the payment among benefits, each with a part of the amount.
+// The provider is a subquery, not a join, so that SQLite uses the index on
+// occurred_at instead of reading each connection's whole history.
 func matchesSyncedMovement(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, row statementimport.Row) (bool, error) {
@@ -166,7 +168,7 @@ func matchesSyncedMovement(ctx context.Context, q interface {
 	if err != nil {
 		return false, nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT ds.provider, ft.amount FROM financial_transactions ft JOIN data_sources ds ON ds.id=ft.source_id WHERE ds.provider IN `+datasources.SyncableSQL+` AND ft.deleted_at IS NULL AND ft.occurred_at>=? AND ft.occurred_at<? AND LOWER(TRIM(ft.description))=LOWER(TRIM(?))`,
+	rows, err := q.QueryContext(ctx, `SELECT (SELECT ds.provider FROM data_sources ds WHERE ds.id=ft.source_id), ft.amount FROM financial_transactions ft WHERE EXISTS (SELECT 1 FROM data_sources ds WHERE ds.id=ft.source_id AND ds.provider IN `+datasources.SyncableSQL+`) AND ft.deleted_at IS NULL AND ft.occurred_at>=? AND ft.occurred_at<? AND LOWER(TRIM(ft.description))=LOWER(TRIM(?))`,
 		db.FormatTime(minute), db.FormatTime(minute.Add(time.Minute)), row.Description)
 	if err != nil {
 		return false, err
@@ -216,16 +218,19 @@ func amountSpellings(amount string) []string {
 }
 
 // Fall back to normalized data for prior and explicitly chosen identities.
+// The account is checked inside EXISTS so that SQLite uses the index on
+// occurred_at; as a plain filter or join it reads the account's whole history.
 func matchStatementTransaction(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, accountID string, incoming statementimport.Row, ordinal int) (*statementConflict, bool, error) {
 	in, amounts := db.InClause(amountSpellings(incoming.Amount))
 	args := append([]any{accountID, incoming.OccurredAt}, amounts...)
 	rows, err := q.QueryContext(ctx, `SELECT ft.id,ft.occurred_at,ft.description,ft.amount,ft.currency_code,COALESCE(ft.source_category,''),ft.balance_after,COALESCE(si.filename,''),ft.deleted_at IS NOT NULL
- FROM financial_transactions ft JOIN data_sources ds ON ds.id=ft.source_id
+ FROM financial_transactions ft
  LEFT JOIN raw_imports ri ON ri.id=ft.current_raw_import_id
  LEFT JOIN statement_imports si ON si.sync_run_id=ri.sync_run_id
- WHERE ft.account_id=? AND ds.provider='file' AND ft.origin='synced' AND ft.occurred_at=? AND ft.amount IN (`+in+`) ORDER BY ft.created_at,ft.id`, args...)
+ WHERE EXISTS (SELECT 1 FROM financial_accounts fa JOIN data_sources ds ON ds.id=fa.source_id WHERE fa.id=ft.account_id AND fa.id=? AND ds.id=ft.source_id AND ds.provider='file')
+ AND ft.origin='synced' AND ft.occurred_at=? AND ft.amount IN (`+in+`) ORDER BY ft.created_at,ft.id`, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -288,6 +293,12 @@ func ignoredStatementIDs(ctx context.Context, q interface {
 	return ids, rows.Err()
 }
 
+// statementIdentityQuery finds a movement by its import identity. The account's
+// source is part of the filter because the index is on (source_id, external_id);
+// by account alone every row of the file reads the account's whole history.
+const statementIdentityQuery = `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions
+ WHERE source_id=(SELECT source_id FROM financial_accounts WHERE id=?) AND account_id=? AND external_id=?`
+
 func classifyStatement(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -335,16 +346,16 @@ func classifyStatement(ctx context.Context, q interface {
 			var oldBalance sql.NullString
 			var deleted bool
 			forcedID := digest("statement-v3", accountID, p.SHA256, fmt.Sprint(row.LineNumber))
-			err := q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, forcedID).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
+			err := q.QueryRowContext(ctx, statementIdentityQuery, accountID, accountID, forcedID).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
 			if err == sql.ErrNoRows {
-				err = q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, row.Identity).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
+				err = q.QueryRowContext(ctx, statementIdentityQuery, accountID, accountID, row.Identity).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
 			}
 			if err == sql.ErrNoRows {
 				// Statements imported before v2 used an identity without balance.
 				// Match those only when the balance agrees; otherwise keep the
 				// new movement and show the ambiguity in the preview.
 				legacyID := digest("statement-v1", accountID, base, fmt.Sprint(legacySeen[base]))
-				err = q.QueryRowContext(ctx, `SELECT balance_after, deleted_at IS NOT NULL FROM financial_transactions WHERE account_id=? AND external_id=?`, accountID, legacyID).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
+				err = q.QueryRowContext(ctx, statementIdentityQuery, accountID, accountID, legacyID).Scan(dbtypes.Decimal(&oldBalance), dbtypes.Bool(&deleted))
 			}
 			if err == nil && (!oldBalance.Valid || !sameStatementBalance(oldBalance.String, row.Balance)) {
 				row.Warnings = append(row.Warnings, warnBalanceDiffers)

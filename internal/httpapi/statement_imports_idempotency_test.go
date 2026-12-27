@@ -542,3 +542,63 @@ func TestStatementIgnoredRowsAreLoadedOnce(t *testing.T) {
 		}
 	})
 }
+
+// planRecorder explains every query before running it.
+type planRecorder struct {
+	*sql.DB
+	t     *testing.T
+	plans map[string]string
+}
+
+func (q *planRecorder) explain(ctx context.Context, query string, args []any) {
+	q.t.Helper()
+	rows, err := q.DB.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		q.t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			q.t.Fatal(err)
+		}
+		q.plans[query] += detail + "\n"
+	}
+	if err := rows.Err(); err != nil {
+		q.t.Fatal(err)
+	}
+}
+func (q *planRecorder) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	q.explain(ctx, query, args)
+	return q.DB.QueryContext(ctx, query, args...)
+}
+func (q *planRecorder) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	q.explain(ctx, query, args)
+	return q.DB.QueryRowContext(ctx, query, args...)
+}
+
+// Each CSV row runs several lookups, so none may read the account's or the
+// source's whole history.
+func TestStatementRowLookupsDoNotReadTheWholeHistory(t *testing.T) {
+	conn := newStatementTestDB(t)
+	accountID := newFileAccount(t, conn)
+	q := &planRecorder{DB: conn, t: t, plans: map[string]string{}}
+	if _, err := makeStatementPreview(context.Background(), q, []byte(flashFile(rowCafe)), "synthetic.csv", "", accountID); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.plans) < 4 {
+		t.Fatalf("only %d queries explained", len(q.plans))
+	}
+	for query, plan := range q.plans {
+		if strings.Contains(query, "normalization_events") {
+			continue // once per file, see TestStatementIgnoredRowsAreLoadedOnce
+		}
+		for _, wide := range []string{"ix_financial_transactions_account_id", "(source_id=?)", "SCAN "} {
+			if strings.Contains(plan, wide) {
+				t.Errorf("%s\nuses a wide read:\n%s", query, plan)
+				break
+			}
+		}
+	}
+}
