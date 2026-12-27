@@ -274,6 +274,15 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 		return Series{}, fmt.Errorf("invalid timeline timezone: %w", err)
 	}
 	from, to, reference := dates.Day(params.From), dates.Day(params.To), dates.Day(params.ReferenceDate)
+	// The walk starts from the balance on reference, so a window apart from it
+	// also needs whatever moves cash between the two.
+	walkFrom, walkTo := from, to
+	if reference.Before(from) {
+		walkFrom = reference
+	}
+	if reference.After(to) {
+		walkTo = reference
+	}
 
 	// Convert the cash anchor at the reference date, independently of period income/expense.
 	balance, balanceReporting, err := reportingCashBalance(ctx, q, params.AccountIDs, reference)
@@ -293,7 +302,7 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 	// re-dated purchases are dropped from the walk by cashEntries either way.
 	// The two months stay because they cost one wider query and nothing else,
 	// and because the entries they bring in still belong in Series.Entries.
-	items, err := eligibleRealItems(ctx, q, dates.AddMonths(from, -2), to, params.AccountIDs, params.CategoryIDs, params.CardNumbers, timezone)
+	items, err := eligibleRealItems(ctx, q, dates.AddMonths(walkFrom, -2), walkTo, params.AccountIDs, params.CategoryIDs, params.CardNumbers, timezone)
 	if err != nil {
 		return Series{}, err
 	}
@@ -351,7 +360,7 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 		}
 	}
 	planned, err := projections.List(ctx, q, projections.ProjectionQuery{
-		From: from, To: to, Selection: selection, IDs: params.ScenarioIDs,
+		From: walkFrom, To: walkTo, Selection: selection, IDs: params.ScenarioIDs,
 	})
 	if err != nil {
 		return Series{}, err
@@ -378,11 +387,11 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 		})
 	}
 
-	entries = withinWindow(entries, from, to)
+	walkable := withinWindow(entries, walkFrom, walkTo)
+	sort.SliceStable(walkable, func(i, j int) bool { return walkable[i].Date.Before(walkable[j].Date) })
+	entries = withinWindow(walkable, from, to)
 
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Date.Before(entries[j].Date) })
-
-	manualCash, err := anchoredManualCash(ctx, q, params, loc)
+	manualCash, err := anchoredManualCash(ctx, q, params, walkFrom, loc)
 	if err != nil {
 		return Series{}, err
 	}
@@ -390,11 +399,19 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 	for _, entry := range manualCash {
 		anchored[entry.EventKey] = true
 	}
-	walk := make([]Entry, 0, len(entries)+len(manualCash))
-	for _, entry := range cashEntries(entries, bills.unwalked) {
-		if !anchored[entry.EventKey] {
-			walk = append(walk, entry)
+	walk := make([]Entry, 0, len(walkable)+len(manualCash))
+	var between reporting.Accumulator
+	for _, entry := range cashEntries(walkable, bills.unwalked) {
+		if anchored[entry.EventKey] {
+			continue
 		}
+		walk = append(walk, entry)
+		if entry.ReportingStatus == "unavailable" && (entry.Date.Before(from) || entry.Date.After(to)) {
+			between.Add(reporting.Conversion{Status: entry.ReportingStatus, Issue: entry.ReportingIssue}, money.Unclassified)
+		}
+	}
+	if summary := between.Summary(); summary.Missing > 0 {
+		return Series{}, &reporting.IncompleteError{Coverage: summary, Totals: []reporting.Totals{}}
 	}
 	walk = append(walk, manualCash...)
 	points := buildPoints(walk, balance, from, to, func(e Entry) bool {
@@ -436,18 +453,13 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 	}, nil
 }
 
-// withinWindow drops entries whose date falls outside [from, to]. Only a
-// real credit-card entry can land there: it is re-dated from occurred_at to
-// its bill's due date (see realEntries), which can sit before from or past
-// to even though the purchase itself was inside the queried window. Such an
-// entry belongs to another window's series, and leaving it here would do
-// more than list a row the chart cannot show: buildPoints anchors the
-// balance by subtracting every entry dated on or before reference, so an
-// entry before from would be subtracted from the anchor and never added
-// back by any day in the loop — shifting every single point, and with them
-// LowestBalance, away from the real balance.
+// withinWindow drops entries whose date falls outside [from, to]. BuildSeries
+// applies it twice: to the span the balance walk covers, then to the requested
+// window. A real credit-card entry can miss both, because it is re-dated from
+// occurred_at to its bill's due date (see realEntries); it belongs to another
+// window's series.
 func withinWindow(entries []Entry, from, to time.Time) []Entry {
-	kept := entries[:0]
+	kept := make([]Entry, 0, len(entries))
 	for _, e := range entries {
 		if e.Date.Before(from) || e.Date.After(to) {
 			continue
@@ -531,6 +543,10 @@ func awaitingCash(e Entry, reference time.Time, dueOnReference map[string]bool) 
 // is the balance at the end of the day, startingBalance minus what is still
 // due today, not startingBalance itself. Future-dated posted manual movements
 // already in startingBalance are also reversed before walking their dates.
+//
+// Entries before from (a window that starts after reference) only set the
+// opening balance; entries after to (one that ends before reference) are only
+// reversed out of startingBalance.
 func buildPoints(entries []Entry, startingBalance decimal.Decimal, from, to time.Time, inAnchor func(Entry) bool) []DayPoint {
 	pastSum := decimal.Zero
 	for _, e := range entries {
@@ -539,6 +555,11 @@ func buildPoints(entries []Entry, startingBalance decimal.Decimal, from, to time
 		}
 	}
 	anchor := startingBalance.Sub(pastSum)
+	for _, e := range entries {
+		if e.Date.Before(from) {
+			anchor = anchor.Add(e.Amount)
+		}
+	}
 
 	byDay := map[time.Time]struct {
 		net, inflow, outflow decimal.Decimal

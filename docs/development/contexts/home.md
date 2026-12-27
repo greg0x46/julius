@@ -95,6 +95,10 @@ same due date cancelling the purchases); bills due before the reference date
 are still treated as paid (`cashEntries`). A planned event dated before the
 reference day that no transaction realized moved no money: it stays in `Entries`
 and in the projected totals, but does not change the past curve.
+A day's balance does not depend on the requested window: when it ends before the
+reference day or starts after it, the walk also covers what moves cash between
+the two, without listing or totalling it. A missing rate in that gap makes the
+series incomplete, like one inside the window.
 `StartingBalance` remains the cash as of now.
 
 Each `Entry` carries two readings of the same money. The balance curve
