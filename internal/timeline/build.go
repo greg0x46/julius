@@ -377,7 +377,7 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Date.Before(entries[j].Date) })
 
-	manualCash, err := anchoredManualCash(ctx, q, params)
+	manualCash, err := anchoredManualCash(ctx, q, params, loc)
 	if err != nil {
 		return Series{}, err
 	}

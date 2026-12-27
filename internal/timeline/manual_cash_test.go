@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -77,6 +78,35 @@ func TestBuildSeriesFutureManualMovementAlreadyInAnchor(t *testing.T) {
 					}
 				}
 			})
+		}
+	})
+}
+
+// An adjustment made in the evening west of UTC is already the next UTC day.
+// It must land on the local day, like every other entry of the series, or the
+// reference day would miss money that is already in the account.
+func TestBuildSeriesManualCashUsesTheRequestTimezone(t *testing.T) {
+	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
+		const account = "aa934678-d508-5013-8824-1c31e79b25db"
+		created := db.FormatTime(date(t, "2026-10-01"))
+		if _, err := conn.Exec(`INSERT INTO financial_accounts(id,origin,name,account_type,currency_code,opening_balance,created_at,updated_at) VALUES(?,'manual','Bank','BANK','BRL','100',?,?)`, account, created, created); err != nil {
+			t.Fatal(err)
+		}
+		// 22:00 on 2026-10-10 in São Paulo.
+		evening := date(t, "2026-10-11").Add(time.Hour)
+		if _, err := conn.Exec(`INSERT INTO account_balance_adjustments(id,account_id,amount,description,created_at) VALUES('745186a7-932a-52f8-bdef-bc832a5b3cec',?,'50','Synthetic correction',?)`, account, db.FormatTime(evening)); err != nil {
+			t.Fatal(err)
+		}
+		series, err := timeline.BuildSeries(context.Background(), conn, timeline.BuildParams{
+			From: date(t, "2026-10-09"), To: date(t, "2026-10-11"), ReferenceDate: date(t, "2026-10-10"), Timezone: "America/Sao_Paulo",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []string{"100", "150", "150"} {
+			if got := series.Points[i].Balance.String(); got != want {
+				t.Errorf("balance on %s = %s, want %s", series.Points[i].Date.Format("2006-01-02"), got, want)
+			}
 		}
 	})
 }
