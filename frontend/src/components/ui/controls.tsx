@@ -12,6 +12,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { calendar, type CalendarDate } from "../../presentation/calendar";
+import { markAutofocus } from "./dialogLifecycle";
 
 export interface ButtonProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -84,6 +85,7 @@ export function TextInput({
       {...(hidden && props.inputMode === "decimal" ? { type: "password", autoComplete: "off", role: undefined } : {})}
       ref={(node) => {
         input.current = node;
+        if (node && props.autoFocus) markAutofocus(node);
         if (typeof ref === "function") ref(node);
         else if (ref) ref.current = node;
       }}

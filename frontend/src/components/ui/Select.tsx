@@ -1,4 +1,5 @@
 import { useTranslation } from "../../i18n/context";
+import { markAutofocus } from "./dialogLifecycle";
 import { useFloatingSurface } from "./useFloatingSurface";
 import {
   useEffect,
@@ -201,7 +202,10 @@ export function Select<T = string, O extends SelectOption = SelectOption>({
         <input
           {...aria}
           id={id}
-          ref={input}
+          ref={(node) => {
+            input.current = node;
+            if (node && autoFocus) markAutofocus(node);
+          }}
           className="ui-select-input"
           role="combobox"
           aria-expanded={open}

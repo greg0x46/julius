@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { Input } from ".";
 import { Drawer, Dropdown, Popover } from "./overlays";
+import { Select } from "./Select";
 
 describe("Drawer", () => {
   it("closes on a backdrop press but not on a drag that began inside", () => {
@@ -42,4 +44,19 @@ describe("Dropdown and Popover", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "Abrir" })).toHaveFocus();
   });
+});
+
+// The surface is still hidden when React calls focus(), so only the native
+// attribute, read by showModal()/showPopover(), puts focus in the field.
+it("marks autofocus fields for the browser's own dialog focusing", () => {
+  render(
+    <Drawer open title="T">
+      <Input aria-label="outro" />
+      <Input aria-label="texto" autoFocus />
+      <Select aria-label="lista" autoFocus options={[]} />
+    </Drawer>,
+  );
+  expect(screen.getByLabelText("outro")).not.toHaveAttribute("autofocus");
+  expect(screen.getByLabelText("texto")).toHaveAttribute("autofocus");
+  expect(screen.getByLabelText("lista")).toHaveAttribute("autofocus");
 });
