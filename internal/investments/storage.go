@@ -163,7 +163,46 @@ func hydrateAccountCash(ctx context.Context, q Querier, account *Account) (accou
 		return accountLedger{}, err
 	}
 	account.CashBalance = ledger.cash
+	if account.FinancialAccountID != nil && account.LinkedCashBalance == nil {
+		if account.LinkedCashBalance, err = manualBankBalance(ctx, q, *account.FinancialAccountID); err != nil {
+			return accountLedger{}, err
+		}
+	}
 	return ledger, nil
+}
+
+// manualBankBalance is the balance of a manual bank account, which stores none:
+// the opening balance plus posted entries and adjustments, by the rule of
+// transactions.AccountBalance (that package imports this one). Nil for a
+// provider account, whose missing balance is unknown.
+func manualBankBalance(ctx context.Context, q Querier, id string) (*decimal.Decimal, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT opening_balance FROM financial_accounts WHERE id = ? AND origin = 'manual'
+		UNION ALL
+		SELECT t.amount_in_account_currency FROM financial_transactions t JOIN financial_accounts a ON a.id = t.account_id
+		WHERE t.account_id = ? AND a.origin = 'manual' AND t.deleted_at IS NULL AND t.provider_status = 'POSTED'
+		UNION ALL
+		SELECT amount FROM account_balance_adjustments WHERE account_id = ?`, id, id, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var total *decimal.Decimal
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(dbtypes.Decimal(&raw)); err != nil {
+			return nil, err
+		}
+		amount, err := decimal.NewFromString(raw)
+		if err != nil {
+			return nil, fmt.Errorf("parse linked manual account amount: %w", err)
+		}
+		if total != nil {
+			amount = total.Add(amount)
+		}
+		total = &amount
+	}
+	return total, rows.Err()
 }
 
 func ListAccounts(ctx context.Context, q Querier) ([]Account, error) {

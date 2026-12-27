@@ -87,8 +87,8 @@ type Account struct {
 	FinancialAccountID *string
 	Active             bool
 	// CashBalance is the local ledger balance. LinkedCashBalance is the
-	// provider's authoritative balance when a manual custody account is
-	// linked to a financial account.
+	// authoritative balance of the financial account the custody is linked to:
+	// the provider's, or the one derived for a manual bank account.
 	CashBalance       decimal.Decimal
 	LinkedCashBalance *decimal.Decimal
 	CreatedAt         time.Time

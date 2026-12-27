@@ -125,3 +125,39 @@ func TestImportedForeignCurrencyIsValuedWithoutChangingTheHolding(t *testing.T) 
 		t.Fatalf("native holding changed: %+v, %v", position, err)
 	}
 }
+
+// A manual bank account stores no balance: linked to a custody, its derived
+// balance is the cash, not the custody's own ledger.
+func TestSummaryCountsTheDerivedCashOfALinkedManualAccount(t *testing.T) {
+	f := newBookFixture(t)
+	ctx := context.Background()
+	custody := f.addManualAccount("Custódia")
+	f.addOperation(custody, "", "initial_balance", "2026-09-01", "50", "")
+	now := "2026-09-01T12:00:00Z"
+	f.exec(`INSERT INTO financial_accounts (id, origin, name, account_type, currency_code, opening_balance, created_at, updated_at)
+		VALUES ('manual-bank', 'manual', 'Caixa', 'BANK', 'BRL', '1000', ?, ?)`, now, now)
+	for id, row := range map[string]struct {
+		amount, status string
+		deleted        any
+	}{
+		"posted": {"-200", "POSTED", nil}, "pending": {"-7", "PENDING", nil}, "deleted": {"-9", "POSTED", now},
+	} {
+		f.exec(`INSERT INTO financial_transactions (id, account_id, origin, description, amount, amount_in_account_currency,
+				currency_code, occurred_at, provider_status, movement_type, deleted_at, created_at, updated_at)
+			VALUES (?, 'manual-bank', 'manual', 'Movimento', ?, ?, 'BRL', ?, ?, 'DEBIT', ?, ?, ?)`,
+			id, row.amount, row.amount, now, row.status, row.deleted, now, now)
+	}
+	f.exec(`INSERT INTO account_balance_adjustments (id, account_id, amount, description, created_at)
+		VALUES ('adjustment', 'manual-bank', '30', 'Ajuste', ?)`, now)
+	bank := "manual-bank"
+	account, err := investments.UpdateAccount(ctx, f.conn, custody, investments.AccountInput{Name: "Custódia", FinancialAccountID: &bank})
+	if err != nil {
+		t.Fatalf("UpdateAccount: %v", err)
+	}
+	if account.LinkedCashBalance == nil || account.LinkedCashBalance.String() != "830" {
+		t.Errorf("linked cash = %v, want 830", account.LinkedCashBalance)
+	}
+	if got := f.summary(); got.CashBalance.String() != "830" || got.TotalValue.String() != "830" {
+		t.Errorf("summary = %+v, want 830 in cash", got)
+	}
+}
