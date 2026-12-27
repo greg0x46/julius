@@ -55,14 +55,18 @@ export function useTransactionCategory({ onSaved, onFailed }: TransactionWriteCa
       setWriteError(null);
       setRefreshError(null);
       setAnnouncement(t("savingTransactionCategory"));
+      const interrupted = queryClient.isFetching({ queryKey: queryKeys.transactions }) > 0;
       await queryClient.cancelQueries({ queryKey: queryKeys.transactions });
+      return { interrupted };
     },
     onSuccess: async (result, target) => {
       onSaved?.(target, result);
       await markTransactionsStale(queryClient);
       await refresh();
     },
-    onError: (error, target) => {
+    onError: (error, target, context) => {
+      // No refresh follows a failed write, so the reads cancelled for it resume here.
+      if (context?.interrupted) void queryClient.invalidateQueries({ queryKey: queryKeys.transactions });
       setFailedWrite(target);
       setWriteError(errorMessage(error, t("categorySaveErrorFull")));
       onFailed?.(target, errorMessage(error, t("categorySaveErrorFull")));

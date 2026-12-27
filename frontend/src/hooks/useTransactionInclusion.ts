@@ -59,14 +59,18 @@ export function useTransactionInclusion({ onSaved, onFailed }: TransactionWriteC
       setWriteError(null);
       setRefreshError(null);
       setAnnouncement(t("savingTransactionDecision"));
+      const interrupted = queryClient.isFetching({ queryKey: queryKeys.transactions }) > 0;
       await queryClient.cancelQueries({ queryKey: queryKeys.transactions });
+      return { interrupted };
     },
     onSuccess: async (confirmation, target) => {
       onSaved?.(target, confirmation);
       await markTransactionInclusionViewsStale(queryClient);
       await refresh(confirmation.state);
     },
-    onError: (error, target) => {
+    onError: (error, target, context) => {
+      // No refresh follows a failed write, so the reads cancelled for it resume here.
+      if (context?.interrupted) void queryClient.invalidateQueries({ queryKey: queryKeys.transactions });
       setFailedWrite(target);
       setWriteError(errorMessage(error, t("decisionSaveErrorFull")));
       onFailed?.(target, errorMessage(error, t("decisionSaveErrorFull")));

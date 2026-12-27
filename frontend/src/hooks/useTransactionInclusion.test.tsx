@@ -131,4 +131,28 @@ describe("useTransactionInclusion", () => {
     expect(transactionApi.setTransactionInclusion).toHaveBeenCalledTimes(2);
     expect(result.current.announcement).toBe("Resultados atualizados.");
   });
+
+  it("resumes the list request it cancelled when the write fails", async () => {
+    const { client, wrapper } = setup();
+    const load = vi
+      .fn<(context: { signal: AbortSignal }) => Promise<string>>()
+      .mockImplementationOnce(({ signal }) => new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }))
+      .mockResolvedValue("loaded");
+    vi.mocked(transactionApi.setTransactionInclusion).mockRejectedValue(new Error("write failed"));
+    const { result } = renderHook(
+      () => ({
+        list: useQuery({ queryKey: [...queryKeys.transactions, "list"], queryFn: load }),
+        inclusion: useTransactionInclusion(),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+
+    act(() => result.current.inclusion.setInclusion({ transactionId, state: "ignored" }));
+    await waitFor(() => expect(result.current.inclusion.writeError).toBe("write failed"));
+    await waitFor(() => expect(result.current.list.data).toBe("loaded"));
+    client.clear();
+  });
 });

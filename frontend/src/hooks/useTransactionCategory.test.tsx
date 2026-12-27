@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { queryKeys } from "../api/queryKeys";
 import * as transactionApi from "../api/transactions";
 import { categoryId, transactionId } from "../test/transactionFixtures";
 import { useTransactionCategory } from "./useTransactionCategory";
@@ -82,5 +83,29 @@ describe("useTransactionCategory", () => {
     await act(() => result.current.retryRefresh());
     expect(transactionApi.setTransactionCategory).toHaveBeenCalledTimes(2);
     expect(result.current.announcement).toBe("Categoria atualizada. Totais atualizados.");
+  });
+
+  it("resumes the list request it cancelled when the write fails", async () => {
+    const { client, wrapper } = setup();
+    const load = vi
+      .fn<(context: { signal: AbortSignal }) => Promise<string>>()
+      .mockImplementationOnce(({ signal }) => new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }))
+      .mockResolvedValue("loaded");
+    vi.mocked(transactionApi.setTransactionCategory).mockRejectedValue(new Error("write failed"));
+    const { result } = renderHook(
+      () => ({
+        list: useQuery({ queryKey: [...queryKeys.transactions, "list"], queryFn: load }),
+        category: useTransactionCategory(),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+
+    act(() => result.current.category.setCategory({ transactionId, categoryId }));
+    await waitFor(() => expect(result.current.category.writeError).toBe("write failed"));
+    await waitFor(() => expect(result.current.list.data).toBe("loaded"));
+    client.clear();
   });
 });
