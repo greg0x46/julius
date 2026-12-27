@@ -73,6 +73,32 @@ describe("manual bank accounts", () => {
     await user.click(screen.getByRole("button", { name: "Reativar conta" }));
     await waitFor(() => expect(api.writeManualAccount).toHaveBeenCalledWith(manual.id, expect.objectContaining({ archived: false })));
   });
+  it.each([
+    ["1.500", "1500"],
+    ["-12.850", "-12850"],
+    ["1.234.567,89", "1234567.89"],
+    ["1500.5", "1500.5"],
+    ["0.125", "0.125"],
+  ])("reads an adjustment of %s as %s", async (typed, amount) => {
+    vi.mocked(api.adjustManualAccount).mockClear().mockResolvedValue(manual);
+    const user = userEvent.setup();
+    render(<QueryTestProvider><ManualAccountForm account={manual} adjusting onClose={vi.fn()} onSaved={vi.fn()} /></QueryTestProvider>);
+    await user.type(screen.getByLabelText("Valor do ajuste"), typed);
+    await user.type(screen.getByLabelText("Motivo do ajuste"), "Correção");
+    await user.click(screen.getByRole("button", { name: "Registrar ajuste" }));
+    await waitFor(() => expect(api.adjustManualAccount).toHaveBeenCalledWith(manual.id, amount, "Correção"));
+  });
+
+  it("keeps a stored three-decimal balance when only the name changes", async () => {
+    vi.mocked(api.listAccountCurrencies).mockResolvedValue(coverage);
+    vi.mocked(api.writeManualAccount).mockClear().mockResolvedValue(manual);
+    const user = userEvent.setup();
+    render(<QueryTestProvider><ManualAccountForm account={{ ...manual, has_movements: false, opening_balance: "1.505" }} onClose={vi.fn()} onSaved={vi.fn()} /></QueryTestProvider>);
+    await user.type(screen.getByLabelText("Nome"), " 2");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(api.writeManualAccount).toHaveBeenCalledWith(manual.id, expect.objectContaining({ opening_balance: "1.505" })));
+  });
+
   it("defaults to BRL and allows native-only accounts with an explicit warning", async () => {
     vi.mocked(api.listAccountCurrencies).mockResolvedValue(coverage);
     vi.mocked(api.writeManualAccount).mockResolvedValue({ ...manual, currency_code: "XTS" });

@@ -7,8 +7,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adjustManualAccount, listAccountCurrencies, writeManualAccount } from "../../api/accounts";
 import type { Account } from "../../api/contracts";
 import { invalidateAfterManualAccountChange } from "../../api/queryKeys";
+import { isZeroDecimal } from "../../presentation/decimal";
 import { FormDrawer } from "../forms/FormDrawer";
 import { FormField } from "../forms/FormField";
+
+const decimalAmount = /^-?\d+(?:[.,]\d+)?$/;
+const groupedAmount = /^-?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/;
+
+/** The typed amount as a point decimal ("1.500" is 1500, as in MoneyInput); null when it is not a number. */
+function parseAmount(text: string): string | null {
+  if (groupedAmount.test(text)) return text.replace(/\./g, "").replace(",", ".");
+  return decimalAmount.test(text) ? text.replace(",", ".") : null;
+}
 
 export function ManualAccountForm({ account, adjusting = false, onClose, onSaved }: {
   account?: Account;
@@ -21,7 +31,7 @@ export function ManualAccountForm({ account, adjusting = false, onClose, onSaved
   const [name, setName] = useState(account?.name ?? "");
   const [currency, setCurrency] = useState(account?.currency_code ?? "BRL");
   const [otherCurrency, setOtherCurrency] = useState(false);
-  const [amount, setAmount] = useState(adjusting ? "" : account?.opening_balance ?? "0");
+  const [amount, setAmount] = useState(adjusting ? "" : account?.opening_balance?.replace(".", ",") ?? "0");
   const [reason, setReason] = useState("");
   const [issue, setIssue] = useState<{ field: string; message: string } | null>(null);
   const currencies = useQuery({ queryKey: ["account-currencies"], queryFn: ({ signal }) => listAccountCurrencies(signal), enabled: !adjusting, staleTime: 24 * 60 * 60 * 1000 });
@@ -33,9 +43,9 @@ export function ManualAccountForm({ account, adjusting = false, onClose, onSaved
   const formatDate = (date: string) => formatDay(date, language);
   const locked = account?.has_movements ?? false;
   const mutation = useMutation({
-    mutationFn: () => adjusting && account
-      ? adjustManualAccount(account.id, amount.replace(",", "."), reason.trim())
-      : writeManualAccount(account?.id ?? null, { name: name.trim(), currency_code: currency, opening_balance: amount.replace(",", "."), archived: Boolean(account?.archived_at) }),
+    mutationFn: (value: string) => adjusting && account
+      ? adjustManualAccount(account.id, value, reason.trim())
+      : writeManualAccount(account?.id ?? null, { name: name.trim(), currency_code: currency, opening_balance: value, archived: Boolean(account?.archived_at) }),
     onSuccess: async (saved) => { await invalidateAfterManualAccountChange(client); onSaved(saved); },
   });
   const fail = (field: string, message: string) => {
@@ -46,9 +56,10 @@ export function ManualAccountForm({ account, adjusting = false, onClose, onSaved
     setIssue(null);
     if (!adjusting && !/^[A-Z]{3}$/.test(currency)) return fail(otherCurrency ? "currency-code" : "currency", t("isoCurrencyError"));
     if (!adjusting && !name.trim()) return fail("name", t("accountNameError"));
-    if (!/^-?\d+(?:[.,]\d+)?$/.test(amount) || (adjusting && /^-?0+(?:[.,]0+)?$/.test(amount))) return fail("amount", t(adjusting ? "nonzeroAmountError" : "decimalAmountError"));
+    const value = parseAmount(amount);
+    if (value === null || (adjusting && isZeroDecimal(value))) return fail("amount", t(adjusting ? "nonzeroAmountError" : "decimalAmountError"));
     if (adjusting && !reason.trim()) return fail("reason", t("adjustmentReasonError"));
-    mutation.mutate();
+    mutation.mutate(value);
   };
   const title = adjusting ? t("adjustBalance") : account ? t("editAccount") : t("newBankAccount");
   const errorFor = (field: string) => issue?.field === field ? issue.message : undefined;
