@@ -30,7 +30,8 @@ coverage remains incomplete. See the [frontend reference](../frontend.md).
   own. Ids and cursors are
   escaped in request URLs; every wait (retry, rate limit) and raw-import write
   is tied to the run's context, so cancelling the run stops it promptly; response
-  bodies are capped at 32 MiB.
+  bodies are capped at 32 MiB. Network errors (including a body cut off
+  midway), 429 and 5xx are retried up to three attempts, on `/auth` too.
 - `internal/flash` — Flash (benefits card) driver, next to Pluggy. It implements
   the same `syncsvc.Provider` over the private API of Flash's web app, which has
   no public documentation and may change without notice.

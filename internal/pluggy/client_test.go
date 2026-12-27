@@ -103,6 +103,47 @@ func TestAdapterAuthRejectsInvalidCredentials(t *testing.T) {
 	}
 }
 
+func TestAdapterAuthRetriesTransientFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		statuses []int // answered in order, the last one repeated
+		wantAuth int
+		wantCode string
+	}{
+		{name: "recovers", statuses: []int{503, 429, 200}, wantAuth: 3},
+		{name: "persistent", statuses: []int{503}, wantAuth: 3, wantCode: "provider_unavailable"},
+		{name: "invalid credentials", statuses: []int{401}, wantAuth: 1, wantCode: "invalid_provider_credentials"},
+		{name: "rejected request", statuses: []int{400}, wantAuth: 1, wantCode: "provider_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			mux := http.NewServeMux()
+			mux.HandleFunc("/auth", func(w http.ResponseWriter, r *http.Request) {
+				status := tc.statuses[min(calls, len(tc.statuses)-1)]
+				calls++
+				w.WriteHeader(status)
+				if status == http.StatusOK {
+					authHandler(w, r)
+				}
+			})
+			mux.HandleFunc("/accounts", func(w http.ResponseWriter, r *http.Request) {
+				json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
+			})
+			adapter, _ := newTestAdapter(t, mux)
+
+			_, err := adapter.GetAccounts(context.Background())
+			var provErr *ProviderError
+			errors.As(err, &provErr)
+			if tc.wantCode == "" && err != nil || tc.wantCode != "" && (provErr == nil || provErr.Code != tc.wantCode) {
+				t.Errorf("err = %v, want code %q", err, tc.wantCode)
+			}
+			if calls != tc.wantAuth {
+				t.Errorf("auth calls = %d, want %d", calls, tc.wantAuth)
+			}
+		})
+	}
+}
+
 func TestAdapterRetriesOn429ThenSucceeds(t *testing.T) {
 	attempts := 0
 	mux := http.NewServeMux()

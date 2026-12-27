@@ -85,6 +85,8 @@ func readBody(r io.Reader) (content []byte, withinLimit bool, err error) {
 	return content, len(content) <= maxResponseBytes, err
 }
 
+// authenticate exchanges the credentials for an API key, retrying like read:
+// network errors, 429 and 5xx, up to MaxAttempts.
 func (a *Adapter) authenticate(ctx context.Context) error {
 	body, err := json.Marshal(map[string]string{
 		"clientId":     a.config.ClientID,
@@ -93,40 +95,66 @@ func (a *Adapter) authenticate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	for attempt := 1; ; attempt++ {
+		wait, err := a.tryAuthenticate(ctx, body, time.Duration(attempt)*250*time.Millisecond)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if wait < 0 || wait > a.config.MaxRateLimitWait || attempt >= a.config.MaxAttempts {
+			return err
+		}
+		if err := a.sleep(ctx, wait); err != nil {
+			return err
+		}
+	}
+}
+
+// tryAuthenticate makes one attempt. On failure it returns how long to wait
+// before the next one, negative when another attempt cannot help.
+func (a *Adapter) tryAuthenticate(ctx context.Context, body []byte, backoff time.Duration) (time.Duration, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.config.BaseURL+"/auth", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return -1, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return &ProviderError{Code: "provider_unavailable", Stage: StageAuth, SafeMessage: "Financial provider is temporarily unavailable"}
+		return backoff, &ProviderError{Code: "provider_unavailable", Stage: StageAuth, SafeMessage: "Financial provider is temporarily unavailable"}
 	}
 	defer resp.Body.Close()
 	content, withinLimit, readErr := readBody(resp.Body)
 	if !withinLimit {
-		return &ProviderError{Code: "invalid_provider_payload", Stage: StageAuth, SafeMessage: "Financial provider authentication response was invalid"}
+		return -1, &ProviderError{Code: "invalid_provider_payload", Stage: StageAuth, SafeMessage: "Financial provider authentication response was invalid"}
 	}
 	if readErr != nil {
-		return &ProviderError{Code: "provider_unavailable", Stage: StageAuth, SafeMessage: "Financial provider is temporarily unavailable"}
+		return backoff, &ProviderError{Code: "provider_unavailable", Stage: StageAuth, SafeMessage: "Financial provider is temporarily unavailable"}
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized {
-		return &ProviderError{Code: "invalid_provider_credentials", Stage: StageAuth, SafeMessage: "Financial provider credentials are invalid"}
+		return -1, &ProviderError{Code: "invalid_provider_credentials", Stage: StageAuth, SafeMessage: "Financial provider credentials are invalid"}
 	}
 	if resp.StatusCode >= 400 {
-		return &ProviderError{Code: "provider_unavailable", Stage: StageAuth, SafeMessage: "Financial provider authentication failed"}
+		wait := time.Duration(-1)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			wait = retryWait(resp)
+		} else if resp.StatusCode >= 500 {
+			wait = backoff
+		}
+		return wait, &ProviderError{Code: "provider_unavailable", Stage: StageAuth, SafeMessage: "Financial provider authentication failed"}
 	}
 
 	var payload struct {
 		APIKey string `json:"apiKey"`
 	}
 	if err := json.Unmarshal(content, &payload); err != nil || payload.APIKey == "" {
-		return &ProviderError{Code: "invalid_provider_payload", Stage: StageAuth, SafeMessage: "Financial provider authentication response was invalid"}
+		return -1, &ProviderError{Code: "invalid_provider_payload", Stage: StageAuth, SafeMessage: "Financial provider authentication response was invalid"}
 	}
 	a.apiKey = payload.APIKey
-	return nil
+	return 0, nil
 }
 
 func (a *Adapter) ensureAuthenticated(ctx context.Context) (string, error) {
