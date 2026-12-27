@@ -666,3 +666,28 @@ func TestReconciledTransactionAmountReadsOneLine(t *testing.T) {
 		t.Fatalf("bulk view disagrees: %+v (%v)", all, err)
 	}
 }
+
+// Without a trade date the pivot is dated by the movement's instant on the
+// provider's wall clock, like the holding's own history: 01:00Z is still the
+// evening before in Brazil, while midnight UTC is a date-only value.
+func TestProviderPivotIsDatedOnTheMovementsDay(t *testing.T) {
+	for occurredAt, want := range map[string]string{
+		"2026-09-14T01:00:00Z": "2026-09-13",
+		"2026-09-14T00:00:00Z": "2026-09-14",
+	} {
+		f := newLedgerFixture(t)
+		movement := f.addInvestmentMovement()
+		f.exec(`UPDATE financial_investment_transactions SET occurred_at = ?, trade_date = NULL WHERE id = ?`, occurredAt, movement)
+		link, err := f.linkProvider(f.addBankTransaction("-1000", day(13)), movement, "1000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pivot, err := investments.GetOperation(f.ctx, f.conn, link.OperationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pivot.OccurredOn.Format(investments.DateLayout); got != want {
+			t.Errorf("movement at %s dated %s, want %s", occurredAt, got, want)
+		}
+	}
+}

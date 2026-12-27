@@ -521,14 +521,15 @@ func ensureSyncedPivot(ctx context.Context, q Querier, movementID string) (id st
 	default:
 		return "", false, ErrInvalidReconciliationLink
 	}
-	dateRaw := tradeDate
-	if !dateRaw.Valid {
-		dateRaw = occurredAt
-	}
-	if !dateRaw.Valid {
+	var occurredOn time.Time
+	switch {
+	case tradeDate.Valid:
+		occurredOn = tradeDate.Time
+	case occurredAt.Valid:
+		occurredOn = MovementDay(occurredAt.Time)
+	default:
 		return "", false, ErrInvalidReconciliationLink
 	}
-	occurredOn := dateRaw.Time
 	if err := EnsureIntegratedAccounts(ctx, q); err != nil {
 		return "", false, err
 	}
