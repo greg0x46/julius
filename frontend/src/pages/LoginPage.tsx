@@ -3,7 +3,7 @@ import { Alert, Button, Input } from "../components/ui";
 import { useState } from "react";
 
 import { authErrorMessage, login } from "../api/auth";
-import julius from "../assets/julius.png";
+import julius from "../assets/julius.webp";
 import { FormField } from "../components/forms/FormField";
 
 /**

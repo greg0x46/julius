@@ -20,7 +20,7 @@ import { DisplayControlsContext } from "../components/layout/displayControls";
 import { BuildFooter } from "./BuildFooter";
 import { DemoNotice } from "./DemoNotice";
 import { useTheme } from "./theme";
-import julius from "../assets/julius.png";
+import julius from "../assets/julius.webp";
 import { SkipLink } from "../components/SkipLink";
 import { useCompactScreen } from "../components/shared/useCompactScreen";
 import { useTranslation } from "../i18n/context";

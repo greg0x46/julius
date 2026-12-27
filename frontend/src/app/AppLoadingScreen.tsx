@@ -1,5 +1,5 @@
 import { useTranslation } from "../i18n/context";
-import juliusLoading from "../assets/julius-loading.gif";
+import juliusLoading from "../assets/julius-loading.webp";
 
 export function AppLoadingScreen() {
   const { t } = useTranslation();
