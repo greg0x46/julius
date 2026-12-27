@@ -3,6 +3,7 @@ package transactions
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/greg0x46/julius/internal/investments"
 	"github.com/greg0x46/julius/internal/money"
@@ -46,7 +47,7 @@ func GetItem(ctx context.Context, q Querier, id string) (item Item, found bool, 
 	if err != nil {
 		return Item{}, false, fmt.Errorf("read transactions period basis preference: %w", err)
 	}
-	dueDates, err := FetchCardDueDates(ctx, q)
+	dueDates, err := reportDueDates(ctx, q, periodBasis)
 	if err != nil {
 		return Item{}, false, err
 	}
@@ -71,9 +72,9 @@ func GetItem(ctx context.Context, q Querier, id string) (item Item, found bool, 
 		return Item{}, false, err
 	}
 
-	// GroupNone/UTC: buildView only consults the request for grouping, which
+	// GroupNone/UTC: buildView only consults them for grouping, which
 	// a single row by id has no use for.
-	v, err := buildView(r, QueryRequest{Timezone: "UTC", GroupBy: money.GroupNone}, periodBasis, dueDates)
+	v, err := buildView(r, money.GroupNone, time.UTC, periodBasis, dueDates)
 	if err != nil {
 		return Item{}, false, err
 	}

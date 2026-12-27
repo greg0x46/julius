@@ -58,6 +58,18 @@ func PeriodFor(occurredAt *time.Time, groupBy GroupBy, timezone string) (Period,
 	if err != nil {
 		return Period{}, fmt.Errorf("load timezone %q: %w", timezone, err)
 	}
+	return PeriodIn(occurredAt, groupBy, loc)
+}
+
+// PeriodIn is PeriodFor in an already loaded zone: time.LoadLocation reads the
+// zone file on every call, too slow to repeat per row.
+func PeriodIn(occurredAt *time.Time, groupBy GroupBy, loc *time.Location) (Period, error) {
+	if groupBy == GroupNone {
+		return Period{Key: "all", Kind: PeriodNone}, nil
+	}
+	if occurredAt == nil {
+		return Period{Key: "undated", Kind: PeriodUndated}, nil
+	}
 	localDate := dateFromTime(occurredAt.In(loc))
 
 	switch groupBy {

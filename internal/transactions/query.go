@@ -123,9 +123,16 @@ func fetchAllViews(ctx context.Context, q Querier, query QueryRequest) ([]view, 
 	if err != nil {
 		return nil, fmt.Errorf("read transactions period basis preference: %w", err)
 	}
-	dueDates, err := FetchCardDueDates(ctx, q)
+	dueDates, err := reportDueDates(ctx, q, periodBasis)
 	if err != nil {
 		return nil, err
+	}
+	loc, err := time.LoadLocation(query.Timezone)
+	if err != nil {
+		if query.GroupBy != money.GroupNone {
+			return nil, fmt.Errorf("load timezone %q: %w", query.Timezone, err)
+		}
+		loc = time.UTC // computeDateBounds reports an invalid zone
 	}
 
 	rows, err := q.QueryContext(ctx, viewSelect)
@@ -140,7 +147,7 @@ func fetchAllViews(ctx context.Context, q Querier, query QueryRequest) ([]view, 
 		if err != nil {
 			return nil, err
 		}
-		v, err := buildView(r, query, periodBasis, dueDates)
+		v, err := buildView(r, query.GroupBy, loc, periodBasis, dueDates)
 		if err != nil {
 			return nil, err
 		}
@@ -252,7 +259,7 @@ func nullString(ns sql.NullString) *string {
 	return &ns.String
 }
 
-func buildView(r row, query QueryRequest, periodBasis string, dueDates CardDueDates) (view, error) {
+func buildView(r row, groupBy money.GroupBy, loc *time.Location, periodBasis string, dueDates CardDueDates) (view, error) {
 	classification := money.Classify(r.movementType)
 	effective := money.SelectEffectiveMoney(r.amountInAccountCurrency, r.accountCurrencyCode, r.amount, r.currencyCode)
 
@@ -272,12 +279,8 @@ func buildView(r row, query QueryRequest, periodBasis string, dueDates CardDueDa
 		included, reason = false, &linkedReason
 	}
 
-	loc, err := time.LoadLocation(query.Timezone)
-	if err != nil {
-		loc = time.UTC // PeriodFor and computeDateBounds report an invalid zone
-	}
 	effectiveAt := effectiveDate(r, periodBasis, dueDates, loc)
-	period, err := money.PeriodFor(r.occurredAt, query.GroupBy, query.Timezone)
+	period, err := money.PeriodIn(r.occurredAt, groupBy, loc)
 	if err != nil {
 		return view{}, err
 	}
@@ -291,6 +294,15 @@ func buildView(r row, query QueryRequest, periodBasis string, dueDates CardDueDa
 		period:         period,
 		effectiveAt:    effectiveAt,
 	}, nil
+}
+
+// reportDueDates loads the bills effectiveDate needs. Only the paid_at basis
+// reads them, and loading them parses every synced card entry.
+func reportDueDates(ctx context.Context, q Querier, periodBasis string) (CardDueDates, error) {
+	if periodBasis != settings.PeriodBasisPaidAt {
+		return CardDueDates{}, nil
+	}
+	return FetchCardDueDates(ctx, q)
 }
 
 // effectiveDate is which date matches buckets a transaction by: the purchase
