@@ -44,9 +44,10 @@ export function AccountSelect({
   const { t, language } = useTranslation();
   const { accounts, isLoading } = useAccounts();
 
+  // An archived account is not offered, but the one already chosen keeps its name.
   const options = useMemo(
     () =>
-      accounts.filter((account) => !account.archived_at).map((account) => ({
+      accounts.filter((account) => !account.archived_at || account.id === value).map((account) => ({
         value: account.id,
         label: accountDisplayName(account, language),
         secondary: secondaryLine(account),
@@ -54,7 +55,7 @@ export function AccountSelect({
           .filter(Boolean)
           .join(" "),
       })),
-    [accounts, language],
+    [accounts, language, value],
   );
 
   // While accounts load, a preselected id has no label yet; show the

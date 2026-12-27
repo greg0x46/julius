@@ -343,7 +343,8 @@ the posted one, so the movement still counts once
   deletions show links to each dependency in the card instead. The detail
   displays opening balance and locks its currency/initial fields after activity.
   Drawers fill compact screens. Manual transaction amount labels follow the
-  selected account currency; archived accounts leave the account selector.
+  selected account currency; archived accounts leave the account selector,
+  except the one a record being edited already uses.
   Optional converted equivalents are omitted because there is no rate source.
   BRL summaries explicitly exclude foreign accounts.
 - `/investimentos` + `/investimentos/:id`.

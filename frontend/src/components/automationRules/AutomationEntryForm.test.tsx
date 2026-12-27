@@ -26,11 +26,11 @@ const rule: AutomationRule = {
   created_at: "", updated_at: "",
 };
 
-function renderForm(entry: AutomationEntry | null) {
+function renderForm(entry: AutomationEntry | null, categories = [category, otherCategory]) {
   const onSubmit = vi.fn();
   const view = render(<AutomationEntryForm
     open entry={entry} conditionOptions={{ accounts: [], cards: [] }} conditionOptionsLoading={false}
-    categories={[category, otherCategory]} commitments={[commitment]} commitmentsLoading={false}
+    categories={categories} commitments={[commitment]} commitmentsLoading={false}
     submitting={false} submitError={null} onSubmit={onSubmit} onCancel={() => undefined}
   />);
   return { ...view, onSubmit };
@@ -61,6 +61,16 @@ describe("reconcile category action", () => {
     clearCategory();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ actionTypes: ["reconcile"], categoryId: null }));
+  });
+
+  it("names categories that were deactivated after the rule was saved", () => {
+    const combined = { ...rule, actions: [...rule.actions, { type: "set_category" as const, scenario_id: null, category_id: otherCategory.id }] };
+    renderForm({ rule: combined, linkedCommitment: commitment }, [
+      { ...category, is_active: false },
+      { ...otherCategory, is_active: false },
+    ]);
+    expect(screen.getByText("Despesa: Moradia")).toBeInTheDocument();
+    expect(screen.getByText("Aluguel")).toBeInTheDocument();
   });
 
   it("preserves an existing reconcile-only rule and allows adding categorization", async () => {

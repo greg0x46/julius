@@ -346,14 +346,14 @@ export function AutomationEntryForm({
   // The kind prefix matches the label the transaction drawer already uses, so
   // a transfer category is recognizable as one in the list.
   const ruleCategoryOptions = categories
-    .filter((category) => category.is_active)
+    .filter((category) => category.is_active || category.id === categoryId)
     .map((category) => ({
       value: category.id,
       label: `${categoryKindName(category.kind, language)}: ${category.name}`,
     }));
 
   const commitmentCategoryOptions = categories
-    .filter((category) => category.is_active && category.kind !== "transfer")
+    .filter((category) => category.id === commitmentDraft.categoryId || (category.is_active && category.kind !== "transfer"))
     .map((category) => ({ value: category.id, label: category.name }));
 
   const submit = () => {

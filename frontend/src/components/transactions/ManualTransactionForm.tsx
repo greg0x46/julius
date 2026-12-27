@@ -43,10 +43,11 @@ function useFocusIssue(issue: ManualIssue | null) {
 }
 
 
-function categoryOptions(categories: Category[], direction: Direction, language: Language) {
+/** The active categories of a direction, plus the one already chosen, so it shows its name and not its id. */
+function categoryOptions(categories: Category[], direction: Direction, language: Language, selectedId: string | null) {
   const kindOrder = ["expense", "income", "transfer"] as const;
   return categories
-    .filter((category) => category.is_active && matchesDirection(category.kind, direction))
+    .filter((category) => category.id === selectedId || (category.is_active && matchesDirection(category.kind, direction)))
     .sort((a, b) => {
       if (a.kind !== b.kind) return kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind);
       return a.name.localeCompare(b.name, "pt-BR");
@@ -163,7 +164,7 @@ export function ManualTransactionFields({
         <Select
           id="manual-transaction-category"
           value={draft.categoryId ?? undefined}
-          options={categoryOptions(categories, draft.direction, language)}
+          options={categoryOptions(categories, draft.direction, language, draft.categoryId)}
           allowClear={!isEditing}
           showSearch
           optionFilterProp="label"

@@ -137,7 +137,7 @@ function RecurringCommitmentFieldset({
     label: longMonthName(language, index),
   }));
   const categoryOptions = categories
-    .filter((category) => category.is_active && category.kind !== "transfer")
+    .filter((category) => category.id === draft.categoryId || (category.is_active && category.kind !== "transfer"))
     .map((category) => ({ value: category.id, label: category.name }));
 
   return (

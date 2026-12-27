@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import * as accountsApi from "../../api/accounts";
+import { bankAccount } from "../../test/accountFixtures";
 import { QueryTestProvider } from "../../test/QueryTestProvider";
 import { RecurringCommitmentFields } from "./RecurringCommitmentForm";
 
@@ -71,5 +72,26 @@ describe("RecurringCommitmentFields", () => {
     fireEvent.submit(container.querySelector("form")!);
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(Number.isInteger(onSubmit.mock.calls[0]![0].day_of_month)).toBe(true);
+  });
+
+  it("names an archived account and an inactive category instead of their ids", async () => {
+    vi.mocked(accountsApi.listAccounts).mockResolvedValue([
+      { ...bankAccount, name: "Conta antiga", archived_at: "2026-01-01T00:00:00Z" },
+    ]);
+    const categoryId = "22222222-2222-4222-8222-222222222222";
+    const commitment = {
+      id: "11111111-1111-4111-8111-111111111111", name: "Synthetic", kind: "expense" as const,
+      amount: "10.00", category_id: categoryId, account_id: bankAccount.id,
+      cadence: "monthly" as const, day_of_month: 5, month_of_year: null,
+      start_date: "2026-01-01", end_date: null, is_active: true,
+      created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+    };
+    const category = {
+      id: categoryId, name: "Categoria antiga", kind: "expense" as const, icon: "tag", color: "#123456",
+      is_active: false, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+    };
+    render(<QueryTestProvider><RecurringCommitmentFields formId="old-form" commitment={commitment} categories={[category]} submitError={null} submitting={false} onSubmit={vi.fn()} /></QueryTestProvider>);
+    expect(await screen.findByText("Conta antiga")).toBeInTheDocument();
+    expect(screen.getByText("Categoria antiga")).toBeInTheDocument();
   });
 });
