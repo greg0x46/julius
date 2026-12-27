@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import type { Scenario, ScenarioTransaction, ScenarioTransactionWrite } from "../../api/contracts";
 import { getScenario, listScenarioPlannedTransactions } from "../../api/scenarios";
+import { formatDateOnly } from "../../presentation/dates";
 import { errorMessage } from "../../presentation/errors";
 import { scenarioKindName } from "../../presentation/scenarioLabels";
 import { MoneyInput } from "../forms/MoneyInput";
@@ -26,12 +27,6 @@ import { useFeedback } from "../shared/useFeedback";
 import { queryKeys } from "../../api/queryKeys";
 
 const dateFormat = "YYYY-MM-DD";
-
-function formatProjectedAt(value: string): string {
-  const [year, month, day] = value.split("-");
-  return `${day}/${month}/${year}`;
-}
-
 
 /**
  * The form that adds one hypothetical transaction. Its submit button is either
@@ -183,7 +178,7 @@ function ScenarioTransactionsPanel({
   /** Tells the sheet when the add is in flight, for its footer button. */
   onSubmittingChange?: (submitting: boolean) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const compact = useCompactScreen();
   const feedback = useFeedback();
   const confirm = useConfirm();
@@ -264,7 +259,7 @@ function ScenarioTransactionsPanel({
     {
       title: t("plannedDate"),
       dataIndex: "projected_at",
-      render: (_, transaction) => formatProjectedAt(transaction.projected_at),
+      render: (_, transaction) => formatDateOnly(transaction.projected_at, language),
     },
     {
       title: <span className="visually-hidden">{t("transactionActions")}</span>,
@@ -301,7 +296,7 @@ function ScenarioTransactionsPanel({
               <li key={transaction.id} className="list-row-item scenario-tx-row">
                 <span className="list-row-text">
                   <span className="list-row-title">{transaction.description}</span>
-                  <span className="list-row-meta">{formatProjectedAt(transaction.projected_at)}</span>
+                  <span className="list-row-meta">{formatDateOnly(transaction.projected_at, language)}</span>
                 </span>
                 <span className="list-row-trailing">
                   <Money value={transaction.amount} tone="flow" />

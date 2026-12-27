@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { I18nContext } from "../../i18n/context";
 import { LinePlot } from "./LinePlot";
 
 it("shows a single negative observation and its original decimal label", () => {
@@ -25,4 +26,8 @@ it("bridges only the gaps between known observations when asked to", () => {
   expect(bridge).toHaveAttribute("stroke-dasharray","4 4");
   expect(bridge?.getAttribute("d")?.match(/M/g)).toHaveLength(1);
   expect(container.querySelector('[data-series="cash"]')?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+});
+it("labels the reference date in the interface language", () => {
+  render(<I18nContext.Provider value={{language:"en",setLanguage:()=>{}}}><LinePlot label="Balance" height={240} formatDate={(day)=>day} tooltip={()=>null} dates={["2026-10-21","2026-10-22"]} referenceDate="2026-10-22" series={[{key:"cash",label:"Balance",color:"#123",values:["1","2"]}]} /></I18nContext.Provider>);
+  expect(screen.getByText("Today")).toBeInTheDocument();
 });

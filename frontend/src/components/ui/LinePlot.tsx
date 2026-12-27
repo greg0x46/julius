@@ -187,7 +187,7 @@ export function LinePlot({
               strokeDasharray="2 3"
             />
             <text x={x(refIndex)} y={16} style={{ fontSize: "var(--fs-caption)" }} textAnchor="middle" fill={balanceChartColor.axis}>
-              Hoje
+              {t("today")}
             </text>
           </g>
         )}
