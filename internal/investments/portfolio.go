@@ -626,6 +626,7 @@ func (l *portfolioLoader) position(ctx context.Context, valued *valuation.Valuat
 			ID: result.ID, Source: result.Source, AccountID: result.AccountID, AssetID: result.AssetID, Name: result.Name,
 			Ticker: result.Ticker, AssetType: result.AssetType, CurrencyCode: result.CurrencyCode, Quantity: result.Quantity,
 			HistoryComplete: result.HistoryComplete, UnavailableReason: YieldReasonNoRate,
+			ClosedAsOfTo:              quantity != nil && !quantity.IsPositive(),
 			InvestedUnavailableReason: YieldReasonNoRate, ReportedProfit: result.ReportedProfit, ReportedAsOf: result.ReportedAsOf,
 			knownFlows: result.knownFlows,
 		}, true, nil

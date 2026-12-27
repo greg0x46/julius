@@ -675,3 +675,25 @@ func TestPortfolioSplitsHeldFromClosedAndSharesAddUp(t *testing.T) {
 		t.Fatalf("orphan = %+v", orphan)
 	}
 }
+
+// A missing rate must not turn a sold-out foreign holding into an open one:
+// the closed switch hides it by closed_as_of_to.
+func TestPortfolioKeepsAForeignPositionClosedWithoutARate(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := equity("0")
+	holding.Name, holding.Code = strRef("Global"), strRef("GLBL")
+	id := f.addHolding(holding)
+	f.exec(`UPDATE financial_investments SET currency_code = 'USD' WHERE id = ?`, id)
+	f.addMovement(id, "inflow", "100", "10", day(1))
+	f.addMovement(id, "outflow", "120", "10", day(10))
+
+	got, err := investments.BuildPortfolioValued(f.ctx, f.conn, period(nil, day(28)),
+		valuation.New(exchange.New(f.conn, usdProvider{""}), day(28)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	position := positionsOf(got)["Global"]
+	if position.UnavailableReason != investments.YieldReasonNoRate || !position.ClosedAsOfTo {
+		t.Fatalf("reason %q, closed %v; want a closed position without a rate", position.UnavailableReason, position.ClosedAsOfTo)
+	}
+}
