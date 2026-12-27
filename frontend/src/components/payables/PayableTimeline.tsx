@@ -6,6 +6,7 @@ import { Alert, Button, DatePicker, Flex, InputNumber, Radio, Skeleton, Typograp
 import type { CalendarDate } from "../../presentation/calendar";
 import { todayIn } from "../../presentation/timezone";
 import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import type {
   Cadence,
@@ -16,6 +17,7 @@ import type {
   Realization,
   ScenarioTransaction,
 } from "../../api/contracts";
+import { queryKeys } from "../../api/queryKeys";
 import { usePayablePlan } from "../../hooks/usePayablePlan";
 import { useTimezone } from "../../hooks/useTimezone";
 import { calendarParts } from "../../presentation/dates";
@@ -23,6 +25,7 @@ import { errorMessage } from "../../presentation/errors";
 import { formatBRL, subtractBRL, sumBRL } from "../../presentation/money";
 import { getPayableVocabulary } from "../../presentation/payableLabels";
 import { scenarioTransactionStatus } from "../../presentation/scenarioLabels";
+import { UnavailableState } from "../AsyncState";
 import { FormDrawer } from "../forms/FormDrawer";
 import { FormField } from "../forms/FormField";
 import { MoneyInput } from "../forms/MoneyInput";
@@ -110,6 +113,17 @@ function PlanNotice({ value, onTrackMessage }: { value: string; onTrackMessage: 
       ? t("aheadOfPlan", { amount: magnitude })
       : t("behindPlan", { amount: magnitude });
   return <p className={`payable-plan-notice payable-plan-notice-${tone}`}>{text}</p>;
+}
+
+/** Never offers to create a plan: the payable may already have one. */
+function PlanUnavailable({ payableId, error }: { payableId: string; error: Error }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  return (
+    <UnavailableState onRetry={() => void client.refetchQueries({ queryKey: queryKeys.payableScenarios(payableId) })}>
+      {errorMessage(error, t("apiTimelineLoad"))}
+    </UnavailableState>
+  );
 }
 
 // Lets a transaction that was linked standalone (no installment picked at
@@ -445,7 +459,9 @@ export function PayableTimeline({
           <Alert type="error" showIcon closable onClose={() => setActionError(null)} message={actionError} />
         )}
 
-        {plan.plan === null && (
+        {plan.plan === null && plan.error && <PlanUnavailable payableId={payableId} error={plan.error} />}
+
+        {plan.plan === null && !plan.error && (
           <Flex gap="small" align="center" wrap>
             <Typography.Text type="secondary">{vocab.noPlanMessage}</Typography.Text>
             <Button loading={plan.isCreating} onClick={createPlan}>

@@ -3,17 +3,19 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { QueryTestProvider } from "../../test/QueryTestProvider";
 import { PayableTimeline } from "./PayableTimeline";
 
 const generateInstallments = vi.hoisted(() => vi.fn());
 const allocateRealization = vi.hoisted(() => vi.fn());
+const planError = vi.hoisted((): { current: Error | null } => ({ current: null }));
 const planTransactions = vi.hoisted((): unknown[] => []);
 
 vi.mock("../../hooks/usePayablePlan", () => ({
   usePayablePlan: () => ({
-    plan: { id: "plan", transactions: planTransactions, accumulated_deviation: "0.00" },
+    plan: planError.current ? null : { id: "plan", transactions: planTransactions, accumulated_deviation: "0.00" },
     isLoading: false,
-    error: null,
+    error: planError.current,
     isCreating: false,
     isGenerating: false,
     generateInstallments,
@@ -131,4 +133,29 @@ it("retries only the allocation when the transaction was already linked", async 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(allocateRealization).toHaveBeenCalledTimes(2);
   expect(onLinkTransaction).toHaveBeenCalledTimes(1);
+});
+
+it("reports a plan that failed to load instead of offering to create another", () => {
+  planError.current = new Error("Falha sintética");
+  onTestFinished(() => void (planError.current = null));
+  render(
+    <QueryTestProvider>
+      <PayableTimeline
+        payableId="44444444-4444-4444-8444-444444444444"
+        kind="debt"
+        links={[]}
+        search=""
+        onSearchChange={vi.fn()}
+        candidates={[]}
+        isSearching={false}
+        isLinking={false}
+        onLinkTransaction={vi.fn()}
+        onUnlinkTransaction={vi.fn()}
+      />
+    </QueryTestProvider>,
+  );
+  expect(screen.getByText("Falha sintética")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Criar plano de pagamento" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Esta dívida ainda não tem um plano de pagamento.")).not.toBeInTheDocument();
 });
