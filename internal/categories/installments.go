@@ -82,13 +82,14 @@ func findInstallmentGroup(ctx context.Context, q Querier, transactionID string) 
 	for rows.Next() {
 		var (
 			candidateID          string
-			candidateDescription string
+			candidateDescription sql.NullString
 			candidateMetadataRaw string
 		)
 		if err := rows.Scan(dbtypes.ID(&candidateID), &candidateDescription, &candidateMetadataRaw); err != nil {
 			return nil, err
 		}
-		if candidateID == transactionID {
+		// The prefix also spares parsing the metadata of unrelated purchases.
+		if candidateID == transactionID || !strings.HasPrefix(candidateDescription.String, baseDescription) {
 			continue
 		}
 		var candidateMeta creditCardMetadata
@@ -105,7 +106,7 @@ func findInstallmentGroup(ctx context.Context, q Querier, transactionID string) 
 			continue
 		}
 		wantDescription := fmt.Sprintf("%s %d/%d", baseDescription, *candidateMeta.InstallmentNumber, *candidateMeta.TotalInstallments)
-		if candidateDescription != wantDescription {
+		if candidateDescription.String != wantDescription {
 			continue
 		}
 		group = append(group, candidateID)
