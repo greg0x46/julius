@@ -16,6 +16,7 @@ import {
   manualPosition,
   periodTesouro,
   periodTotals,
+  periodSynced,
   periodUnavailable,
   summary,
   syncedPosition,
@@ -588,4 +589,89 @@ it.each([
   expect(chart.querySelector("[data-bridge]")).toHaveAttribute("d","");
   expect(screen.getByText("Datas sem ponto no gráfico:")).toBeVisible();
   expect(screen.queryAllByText(/Histórico insuficiente/)).toHaveLength(insufficient ? 1 : 0);
+});
+
+it("plots a period in which a position was first valued late, and says from when it counts", async () => {
+  const late = { ...periodTotals, partial:false, positions_unavailable:0, positions_partial_start:1 };
+  vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params => {
+    const full = investmentPeriodFixture({ from: params.from, to: params.to, group_by: params.groupBy });
+    const early = params.to < "2025-09-10";
+    const position = early ? periodUnavailable : { ...periodTesouro, partial_start:true, opening_on:"2025-09-10" };
+    return { ...full,
+      totals: early ? { ...late, partial:true, positions_unavailable:1, positions_partial_start:0 } : late,
+      groups: full.groups.map((group, i) => ({ ...group, positions: i === 0 ? [position] : [] })),
+    };
+  });
+  renderPage();
+  await screen.findByRole("region",{name:/Carteira em/});
+  await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
+  expect(await screen.findByRole("img",{name:"Rendimento acumulado"})).toBeVisible();
+  const note = `Rendimento de ${periodTesouro.name} contado a partir de 10/09/2025, primeira data com valor.`;
+  expect(screen.getByText(note)).toBeVisible();
+  expect(screen.queryByText(/Histórico parcial/)).toBeNull();
+  expect(screen.queryByText(/Histórico insuficiente/)).toBeNull();
+  expect(screen.getByText(`01/09/2025 · Sem valor: ${periodUnavailable.name}`)).toBeVisible();
+  await userEvent.click(screen.getByRole("radio",{name:"Saldo"}));
+  expect(screen.queryByText(note)).toBeNull();
+  await userEvent.click(screen.getByRole("link",{name:"Alocação"}));
+  expect(await screen.findByText(/Histórico parcial/)).toBeVisible();
+});
+
+it("plots a period with estimated values and a sold position of unknown result, and names both", async () => {
+  const sold = { ...periodUnavailable, id:periodTesouro.id, name:"BBAS3", quantity:"0", closed_as_of_to:true, unavailable_reason:"saldo_indisponivel" as const };
+  const incomplete = { ...sold, id:periodUnavailable.id, name:"XPTO3", unavailable_reason:"historico_incompleto" as const };
+  vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params => {
+    const full = investmentPeriodFixture({ from: params.from, to: params.to, group_by: params.groupBy });
+    return { ...full,
+      totals: { ...periodTotals, partial:true, positions_unavailable:1, positions_partial_start:0 },
+      groups: full.groups.map((group, i) => ({ ...group, positions: i === 0 ? [{ ...periodSynced, partial_start:false, estimated:true }, sold, incomplete] : [] })),
+    };
+  });
+  renderPage();
+  await screen.findByRole("region",{name:/Carteira em/});
+  await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
+  expect(await screen.findByRole("img",{name:"Rendimento acumulado"})).toBeVisible();
+  expect(screen.getByText("Fora do rendimento, por falta de preço antes da venda: BBAS3.")).toBeVisible();
+  expect(screen.getByText("Fora do rendimento, por falta de movimentações: XPTO3.")).toBeVisible();
+  expect(screen.getByText(`Valores estimados entre preços conhecidos: ${periodSynced.name}.`)).toBeVisible();
+  expect(screen.queryByText("Datas sem ponto no gráfico:")).toBeNull();
+  await userEvent.click(screen.getByRole("radio",{name:"Saldo"}));
+  expect(screen.queryByText(/Fora do rendimento/)).toBeNull();
+  // Only the opening value was estimated, and the balance does not use it.
+  expect(screen.queryByText(/Valores estimados/)).toBeNull();
+});
+
+it("leaves a date without a point when only its exchange rate is missing for a sold position", async () => {
+  const sold = { ...periodUnavailable, name:"Ação US", quantity:"0", closed_as_of_to:true, unavailable_reason:"cambio_indisponivel" as const };
+  vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params => {
+    const full = investmentPeriodFixture({ from: params.from, to: params.to, group_by: params.groupBy });
+    const missing = params.to === "2025-09-01";
+    return { ...full,
+      totals: { ...periodTotals, partial:missing, positions_unavailable:missing ? 1 : 0, positions_partial_start:0 },
+      groups: full.groups.map((group, i) => ({ ...group, positions: i === 0 ? [missing ? sold : periodTesouro] : [] })),
+    };
+  });
+  renderPage();
+  await screen.findByRole("region",{name:/Carteira em/});
+  await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
+  expect(await screen.findByRole("img",{name:"Rendimento acumulado"})).toBeVisible();
+  expect(screen.getByText("01/09/2025 · Sem valor: Ação US")).toBeVisible();
+});
+
+it("keeps the balance chart when a sold position lacks the closing date's exchange rate", async () => {
+  const sold = { ...periodUnavailable, name:"Ação US", quantity:"0", closed_as_of_to:true, unavailable_reason:"cambio_indisponivel" as const };
+  vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params => {
+    const full = investmentPeriodFixture({ from: params.from, to: params.to, group_by: params.groupBy });
+    return { ...full,
+      totals: { ...periodTotals, partial:true, positions_unavailable:1, positions_partial_start:0 },
+      groups: full.groups.map((group, i) => ({ ...group, positions: i === 0 ? [periodTesouro, sold] : [] })),
+    };
+  });
+  renderPage();
+  await screen.findByRole("region",{name:/Carteira em/});
+  await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
+  expect(await screen.findByText(/Histórico parcial/)).toBeVisible();
+  await userEvent.click(screen.getByRole("radio",{name:"Saldo"}));
+  expect(await screen.findByRole("img",{name:/saldo/i})).toBeVisible();
+  expect(screen.queryByText(/Histórico parcial/)).toBeNull();
 });

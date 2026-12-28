@@ -136,8 +136,7 @@ func TestManualMovementRefusals(t *testing.T) {
 }
 
 // The market backfill prices an asset from the first day something held it. A
-// purchase recorded for a provider holding is such a day; a sale or a provento
-// is not.
+// purchase recorded for a provider holding is such a day; a provento is not.
 func TestManualPurchaseMakesTheAssetNeedHistory(t *testing.T) {
 	srv, conn := newTestServer(t)
 	id := insertSyncedEquity(t, conn, "Ação A", "AAA3", "10", "1100")
