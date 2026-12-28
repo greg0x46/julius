@@ -100,6 +100,7 @@ func NewServer(db *sql.DB, frontend fs.FS, secrets *settings.Secrets, config aut
 	mux.HandleFunc("GET /api/goals", handleListGoals(db))
 	mux.HandleFunc("POST /api/goals", handleCreateGoal(db))
 	mux.HandleFunc("PUT /api/goals/{id}", handleUpdateGoal(db))
+	mux.HandleFunc("PUT /api/goals/{id}/active", handleSetGoalActive(db))
 	mux.HandleFunc("DELETE /api/goals/{id}", handleDeleteGoal(db))
 
 	mux.HandleFunc("GET /api/investments", handleListInvestments(db))

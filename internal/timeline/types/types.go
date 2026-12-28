@@ -27,4 +27,5 @@ const (
 	SourceRecurring   SourceKind = "recorrente"
 	SourcePayablePlan SourceKind = "plano_pagamento"
 	SourceScenario    SourceKind = "cenario"
+	SourceGoal        SourceKind = "meta"
 )

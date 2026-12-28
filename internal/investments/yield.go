@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -206,6 +207,8 @@ type flowEvent struct {
 	opening bool
 	// restored is a purchase derived from the holding's terms, not a movement.
 	restored bool
+	// income is a payout or tax of the holding, not a sale.
+	income bool
 }
 
 func sumFlows(events []flowEvent, from, to time.Time) decimal.Decimal {
@@ -282,7 +285,7 @@ func loadSyncedSeries(ctx context.Context, q Querier, cache *YieldCache, id stri
 		}
 	}
 	rows, err := q.QueryContext(ctx, `
-		SELECT direction, quantity, amount, occurred_at, trade_date
+		SELECT movement_type, direction, quantity, amount, occurred_at, trade_date
 		FROM `+SyncedMovementsSource+` movements WHERE investment_id = ?`, id)
 	if err != nil {
 		return nil, err
@@ -304,13 +307,23 @@ func loadSyncedSeries(ctx context.Context, q Querier, cache *YieldCache, id stri
 
 // syncedMovement is one provider movement as stored, before it is placed.
 type syncedMovement struct {
-	direction, quantity, amount, occurred sql.NullString
-	tradeDate                             *time.Time
+	kind, direction, quantity, amount, occurred sql.NullString
+	tradeDate                                   *time.Time
 }
 
-// scan reads the columns direction, quantity, amount, occurred_at, trade_date.
+// isIncomeMovement tells what the holding itself paid or cost from money put
+// in or taken out. An AMORTIZATION returns principal, so it is not one.
+func isIncomeMovement(kind string) bool {
+	switch strings.ToUpper(kind) {
+	case "INTEREST", "DIVIDEND", "INCOME", "TAX", "FEE":
+		return true
+	}
+	return false
+}
+
+// scan reads the columns movement_type, direction, quantity, amount, occurred_at, trade_date.
 func (m *syncedMovement) scan(row interface{ Scan(...any) error }) error {
-	return row.Scan(&m.direction, dbtypes.Decimal(&m.quantity), dbtypes.Decimal(&m.amount), dbtypes.Time(&m.occurred), dbtypes.Date(&m.tradeDate))
+	return row.Scan(&m.kind, &m.direction, dbtypes.Decimal(&m.quantity), dbtypes.Decimal(&m.amount), dbtypes.Time(&m.occurred), dbtypes.Date(&m.tradeDate))
 }
 
 // newSyncedSeries places a holding's movements over its price series.
@@ -340,7 +353,7 @@ func newSyncedSeries(holding SyncedHolding, quotes []AssetQuote, movements []syn
 			s.complete = false
 			continue
 		}
-		event := flowEvent{day: MovementDay(*when), cash: amount, inflow: inflow}
+		event := flowEvent{day: MovementDay(*when), cash: amount, inflow: inflow, income: isIncomeMovement(m.kind.String)}
 		if !inflow {
 			event.cash = amount.Neg()
 		}

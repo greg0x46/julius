@@ -38,7 +38,7 @@ function renderCard(balances: string[], startingBalance = balances[0]) {
   return render(<MemoryRouter><ProjectionSummaryCard period={period} /></MemoryRouter>);
 }
 
-function renderFuture(balances: string[], firstNegative: string | null = null, lowestIndex = 0) {
+function renderFuture(balances: string[], firstNegative: string | null = null, lowestIndex = 0, unfunded?: { analysis: boolean }) {
   const points: TimelineDayPoint[] = balances.map((balance, index) => ({
     date: `2026-10-${String(22 + index).padStart(2, "0")}`,
     balance,
@@ -49,6 +49,7 @@ function renderFuture(balances: string[], firstNegative: string | null = null, l
   const base: TimelineSeries = {
     points, entries: [], starting_balance: balances[0],
     lowest_balance: points[lowestIndex], first_negative: firstNegative,
+    ...(unfunded ? { goal_contribution_unavailable: true } : {}),
   };
   const future = { from: "2026-10-01", to: points[points.length - 1].date };
   vi.mocked(homePeriodBounds.useHomePeriodBounds).mockReturnValue({
@@ -59,13 +60,21 @@ function renderFuture(balances: string[], firstNegative: string | null = null, l
     periodTotals: null, simulation: null, scenarioImpacts: [],
     isLoading: false, error: null, refetch: vi.fn(),
   });
-  return render(<MemoryRouter><ProjectionSummaryCard period={future} /></MemoryRouter>);
+  return render(<MemoryRouter><ProjectionSummaryCard period={future} analysis={unfunded?.analysis} /></MemoryRouter>);
 }
 
 describe("ProjectionSummaryCard figures shown once", () => {
   beforeEach(() => vi.clearAllMocks());
 
   const monthDays = (tail: string[]) => [...tail, ...Array(10 - tail.length).fill(tail[tail.length - 1])];
+
+  it("says in Analysis when the active goal's contribution is missing; Today says it next to the payments", () => {
+    const { unmount } = renderFuture(["10.00", "9.00"], null, 1, { analysis: true });
+    expect(screen.getByText(/O aporte da meta ativa ficou fora/)).toBeVisible();
+    unmount();
+    renderFuture(["10.00", "9.00"], null, 1, { analysis: false });
+    expect(screen.queryByText(/O aporte da meta ativa ficou fora/)).toBeNull();
+  });
 
   it("drops a lowest balance that is the month-end balance already in the top band", () => {
     renderFuture(monthDays(["1000.00", "900.00", "800.00"]), null, 9);

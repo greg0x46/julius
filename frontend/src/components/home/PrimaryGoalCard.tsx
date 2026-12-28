@@ -5,8 +5,8 @@ import { Link } from "react-router-dom";
 import type { Goal } from "../../api/contracts";
 import { useGoals } from "../../hooks/useGoals";
 import { formatDateOnly } from "../../presentation/dates";
-import { compareDecimals } from "../../presentation/decimal";
-import { goalPercent, sortGoals } from "../../presentation/goals";
+import { isZeroDecimal } from "../../presentation/decimal";
+import { goalPercent, goalReached, neededContribution, primaryGoal } from "../../presentation/goals";
 import { problemMessage } from "../../presentation/reporting";
 import { UnavailableState } from "../AsyncState";
 import { Money } from "../shared/Money";
@@ -17,15 +17,15 @@ const route = "/metas";
 /** Where the goal stands against its date, in a sentence; the server's projection, shown as it comes. */
 function ProjectionLine({ goal }: { goal: Goal }) {
   const { t, language } = useTranslation();
-  if (compareDecimals(goal.progress, "1") >= 0) return <>{t("goalReached")}</>;
+  if (goalReached(goal)) return <>{t("goalReached")}</>;
   if (goal.projection === null || goal.target_date === null) return <>{t("noTargetDate")}</>;
   const date = formatDateOnly(goal.target_date, language);
   if (goal.projection.status === "behind") {
     return (
       <>
         {t("behindGoalPace").replace("{date}", date)}{" "}
-        <Money currencyCode={goal.currency_code} value={goal.projection.required_monthly_contribution} tone="neutral" />{" "}
-        {t("perMonth")}
+        <Money currencyCode={goal.currency_code} value={neededContribution(goal.projection)} tone="neutral" />{" "}
+        {isZeroDecimal(goal.projection.required_monthly_contribution) ? t("thisMonthOnly") : t("perMonth")}
       </>
     );
   }
@@ -33,7 +33,7 @@ function ProjectionLine({ goal }: { goal: Goal }) {
 }
 
 /**
- * The first open goal (the order the Metas page uses) with its progress and
+ * The active goal (or, while none is, the first open one in the Metas order) with its progress and
  * projection, as a link to that page. Progress and projection are the
  * server's, recomputed on read; goals are in BRL and never converted. With no
  * goals it is a quiet invitation to create one rather than an empty card.
@@ -60,7 +60,8 @@ export function PrimaryGoalCard() {
       </HomeTile>
     );
   }
-  if (goals.goals.length === 0) {
+  const goal = primaryGoal(goals.goals);
+  if (goal === undefined) {
     return (
       <HomeTile label={t("goal")}>
         <span className="home-tile-line is-inline">
@@ -73,7 +74,7 @@ export function PrimaryGoalCard() {
     );
   }
 
-  const [goal, ...others] = sortGoals(goals.goals);
+  const others = goals.goals.length - 1;
   const percent = goalPercent(goal.progress);
 
   return (
@@ -98,7 +99,7 @@ export function PrimaryGoalCard() {
         </span>
         <span className="home-tile-note home-goal-projection">
           <ProjectionLine goal={goal} />
-          {others.length > 0 && t(others.length === 1 ? "moreGoal" : "moreGoals").replace("{count}", String(others.length))}
+          {others > 0 && t(others === 1 ? "moreGoal" : "moreGoals").replace("{count}", String(others))}
         </span>
       </span>
     </HomeTile>

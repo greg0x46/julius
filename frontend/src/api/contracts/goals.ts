@@ -10,6 +10,9 @@ import {
 
 export const goalMetrics = ["invested_value"] as const;
 
+/** The contribution_day that means the last day of every month. */
+export const lastDayOfMonth = 31;
+
 export type GoalMetric = (typeof goalMetrics)[number];
 
 export const goalProjectionStatuses = ["reached", "on_track", "behind"] as const;
@@ -33,7 +36,9 @@ export interface GoalProjection {
   return_partial: boolean;
   projected_value: string;
   projected_progress: string;
-  /** End-of-month deposit that reaches the target on the date; "0" when none is needed. */
+  /** What is left of this month's contribution, fixed when the month begins; "0" once made. */
+  missing_this_month: string;
+  /** End-of-month deposit each following month takes to reach the target on the date; "0" when none is needed. */
   required_monthly_contribution: string;
   /** Contributions minus withdrawals per month over up to 12 months (zero for a net withdrawal); null when there is too little history. The status compares it with the required one. */
   average_monthly_contribution: string | null;
@@ -48,6 +53,10 @@ export interface Goal {
   target_amount: string;
   target_date: string | null;
   notes: string | null;
+  /** At most one goal is active: Home shows it and its contribution enters the projected balance. */
+  is_active: boolean;
+  /** Day of the month (1-31) the contribution is projected on; 31 is the last day of any month. */
+  contribution_day: number;
   current_value: string;
   /** Ratio of current_value to target_amount; above "1" once the goal is reached. */
   progress: string;
@@ -63,6 +72,7 @@ export interface GoalWrite {
   target_amount: string;
   target_date: string | null;
   notes: string | null;
+  contribution_day: number;
 }
 
 const goalKeys = [
@@ -72,6 +82,8 @@ const goalKeys = [
   "target_amount",
   "target_date",
   "notes",
+  "is_active",
+  "contribution_day",
   "current_value",
   "progress",
   "projection",
@@ -88,6 +100,7 @@ const projectionKeys = [
   "return_partial",
   "projected_value",
   "projected_progress",
+  "missing_this_month",
   "required_monthly_contribution",
   "average_monthly_contribution",
   "average_contribution_partial",
@@ -114,6 +127,7 @@ function parseProjection(value: unknown): GoalProjection | null {
     return_partial: item.return_partial,
     projected_value: decimal(item.projected_value),
     projected_progress: decimal(item.projected_progress),
+    missing_this_month: decimal(item.missing_this_month),
     required_monthly_contribution: decimal(item.required_monthly_contribution),
     average_monthly_contribution: nullableDecimal(item.average_monthly_contribution),
     average_contribution_partial: item.average_contribution_partial,
@@ -130,6 +144,10 @@ export function parseGoal(value: unknown): Goal {
     !goalMetrics.includes(item.metric as GoalMetric) ||
     !(item.target_date === null || (typeof item.target_date === "string" && dateOnlyPattern.test(item.target_date))) ||
     !isNullableString(item.notes) ||
+    typeof item.is_active !== "boolean" ||
+    !Number.isInteger(item.contribution_day) ||
+    (item.contribution_day as number) < 1 ||
+    (item.contribution_day as number) > lastDayOfMonth ||
     typeof item.currency_code !== "string" ||
     item.currency_code.length !== 3 ||
     !isValidDate(item.created_at) ||
@@ -144,6 +162,8 @@ export function parseGoal(value: unknown): Goal {
     target_amount: decimal(item.target_amount),
     target_date: item.target_date as string | null,
     notes: item.notes as string | null,
+    is_active: item.is_active,
+    contribution_day: item.contribution_day as number,
     current_value: decimal(item.current_value),
     progress: decimal(item.progress),
     projection: parseProjection(item.projection),

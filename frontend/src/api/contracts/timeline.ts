@@ -12,6 +12,7 @@ export const timelineSourceKinds = [
   "recorrente",
   "plano_pagamento",
   "cenario",
+  "meta",
 ] as const;
 
 export type TimelineSourceKind = (typeof timelineSourceKinds)[number];
@@ -51,6 +52,8 @@ export interface TimelineSeries {
   starting_balance: string;
   lowest_balance: TimelineDayPoint;
   first_negative: string | null;
+  /** The active goal's contribution is missing from the projection for lack of an exchange rate. */
+  goal_contribution_unavailable?: boolean;
 }
 
 export interface ScenarioImpact {
@@ -170,7 +173,7 @@ function parseTimelineSeries(value: unknown): TimelineSeries {
   const series = requiredRecordWithOptionalKeys(
     value,
     ["points", "entries", "starting_balance", "lowest_balance", "first_negative"],
- ["reporting", "totals", "balance_reporting"],
+ ["reporting", "totals", "balance_reporting", "goal_contribution_unavailable"],
     "Série da linha do tempo inválida.",
   );
   if (
@@ -190,6 +193,7 @@ function parseTimelineSeries(value: unknown): TimelineSeries {
     starting_balance: decimal(series.starting_balance),
     lowest_balance: parseTimelineDayPoint(series.lowest_balance),
     first_negative: series.first_negative as string | null,
+    ...(series.goal_contribution_unavailable === true ? { goal_contribution_unavailable: true } : {}),
   };
 }
 

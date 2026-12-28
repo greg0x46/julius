@@ -1,7 +1,7 @@
 import { translate, type Language } from "../../i18n/messages";
 import { calendar, type CalendarDate } from "../../presentation/calendar";
 
-import type { Goal, GoalMetric, GoalWrite } from "../../api/contracts";
+import { lastDayOfMonth, type Goal, type GoalMetric, type GoalWrite } from "../../api/contracts";
 import { isPositiveDecimal } from "../../presentation/decimal";
 
 export type GoalDraft = {
@@ -9,16 +9,18 @@ export type GoalDraft = {
   metric: GoalMetric;
   targetAmount: string | null;
   targetDate: CalendarDate | null;
+  contributionDay: number;
   notes: string;
 };
 
 export function draftFromGoal(goal: Goal | null): GoalDraft {
-  if (!goal) return { name: "", metric: "invested_value", targetAmount: null, targetDate: null, notes: "" };
+  if (!goal) return { name: "", metric: "invested_value", targetAmount: null, targetDate: null, contributionDay: lastDayOfMonth, notes: "" };
   return {
     name: goal.name,
     metric: goal.metric,
     targetAmount: goal.target_amount,
     targetDate: goal.target_date ? calendar(goal.target_date) : null,
+    contributionDay: goal.contribution_day,
     notes: goal.notes ?? "",
   };
 }
@@ -35,6 +37,7 @@ export function goalWriteFrom(draft: GoalDraft, language: Language = "pt-BR"): {
       metric: draft.metric,
       target_amount: draft.targetAmount,
       target_date: draft.targetDate?.format("YYYY-MM-DD") ?? null,
+      contribution_day: draft.contributionDay,
       notes: draft.notes.trim() === "" ? null : draft.notes.trim(),
     },
   };

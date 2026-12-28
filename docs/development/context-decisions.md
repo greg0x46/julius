@@ -106,7 +106,8 @@ Inventory: [payables](contexts/payables.md),
   days of capital/no measurable history/total loss leaves return unknown and
   assumes zero appreciation explicitly; projections are estimates. Pace compares
   the trailing average net contribution with the required one, so a goal is not
-  behind merely because returns alone would miss it.
+  behind merely because returns alone would miss it. The owner chooses the one
+  active goal; its contributions enter the cash projection as planned cost.
 
 Inventory: [investments](contexts/investments.md),
 [wealth](contexts/wealth.md),

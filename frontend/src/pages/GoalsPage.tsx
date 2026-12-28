@@ -37,6 +37,18 @@ export function GoalsPage() {
     }
   };
 
+  const setActive = async (goal: Goal, active: boolean) => {
+    setActionError(null);
+    try {
+      await goals.setGoalActive({ goalId: goal.id, active });
+      feedback.success(t("saved"));
+    } catch (error) {
+      const message = errorMessage(error, t("goalSaveError"));
+      setActionError(message);
+      feedback.error(message);
+    }
+  };
+
   const remove = async (goal: Goal) => {
     setActionError(null);
     try {
@@ -100,8 +112,9 @@ export function GoalsPage() {
             <GoalCard
               key={goal.id}
               goal={goal}
-              busy={goals.isDeleting}
+              busy={goals.isDeleting || goals.isActivating}
               onEdit={openForm}
+              onSetActive={(target, active) => void setActive(target, active)}
               onRemove={(target) => void remove(target)}
             />
           ))}

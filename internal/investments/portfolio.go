@@ -398,7 +398,7 @@ func (l *portfolioLoader) loadSynced(ctx context.Context) error {
 	}
 
 	moves, err := l.q.QueryContext(ctx, `
-		SELECT investment_id, direction, quantity, amount, occurred_at, trade_date
+		SELECT investment_id, movement_type, direction, quantity, amount, occurred_at, trade_date
 		FROM `+SyncedMovementsSource+` movements`)
 	if err != nil {
 		return err
@@ -409,7 +409,7 @@ func (l *portfolioLoader) loadSynced(ctx context.Context) error {
 			id string
 			m  syncedMovement
 		)
-		if err := moves.Scan(dbtypes.ID(&id), &m.direction, dbtypes.Decimal(&m.quantity), dbtypes.Decimal(&m.amount), dbtypes.Time(&m.occurred), dbtypes.Date(&m.tradeDate)); err != nil {
+		if err := moves.Scan(dbtypes.ID(&id), &m.kind, &m.direction, dbtypes.Decimal(&m.quantity), dbtypes.Decimal(&m.amount), dbtypes.Time(&m.occurred), dbtypes.Date(&m.tradeDate)); err != nil {
 			return err
 		}
 		l.movements[id] = append(l.movements[id], m)

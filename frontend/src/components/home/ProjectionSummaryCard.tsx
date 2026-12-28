@@ -138,6 +138,7 @@ export function ProjectionSummaryCard({ period, analysis = false }: { period: Pe
       {!isLoading && !error && base && bounds && !hasNoActivity(base) && (
         <div className="projection-summary">
           {base.balance_reporting?.status === "stale" && <p role="status">{t("staleConvertedBalance")}</p>}
+          {analysis && base.goal_contribution_unavailable && <p className="home-tile-note">{t("goalContributionUnavailable")}</p>}
           {/* The global control already names the chosen window, so spelling it
               out again would only repeat it — except under "todo o
               período", where the bounds come from the database and are

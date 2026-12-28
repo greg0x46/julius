@@ -136,10 +136,10 @@ export const invalidateAfterLedgerChange = (client: Client) =>
 
 /** A movement recorded for a provider holding changes its yield and the history of the wealth that holds it. */
 export const invalidateAfterProviderMovementChange = (client: Client) =>
-  invalidateAll(client, [roots.investments, roots.investmentWorkspace, roots.netWorth, roots.goals]);
+  invalidateAll(client, [roots.investments, roots.investmentWorkspace, roots.netWorth, roots.goals, roots.timeline]);
 
-/** A goal's own write only changes the goals list. */
-export const invalidateAfterGoalChange = (client: Client) => invalidateAll(client, [roots.goals]);
+/** The active goal's contribution is part of the projected balance. */
+export const invalidateAfterGoalChange = (client: Client) => invalidateAll(client, [roots.goals, roots.timeline]);
 
 /** Registering or editing an asset changes the catalog and the workspace. */
 export const invalidateAfterInvestmentAssetChange = (client: Client) =>

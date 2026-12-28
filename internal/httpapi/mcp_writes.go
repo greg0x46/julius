@@ -573,6 +573,9 @@ func MCPWriteInputSchema(operation string) any {
 	}
 	if operation == "create_goal" || operation == "update_goal" {
 		schema.Properties["target_amount"] = &jsonschema.Schema{Type: "string", Description: "Positive exact BRL decimal string; at most 64 characters, no exponent; at most 4 decimal places and below 10^13."}
+		first, last := 1.0, float64(goals.LastDayOfMonth)
+		schema.Properties["contribution_day"].Minimum, schema.Properties["contribution_day"].Maximum = &first, &last
+		schema.Properties["contribution_day"].Description = "Day of the month (1-31) the active goal's contribution is projected on; 31 is the last day of any month. Omitted keeps the stored day (31 on a new goal)."
 		schema.Required = []string{"name", "metric", "target_amount"}
 	}
 	if operation == "create_recurring_commitment" || operation == "update_recurring_commitment" {

@@ -1,3 +1,4 @@
+import { zonedToday } from "../presentation/timezone";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -21,6 +22,8 @@ function goal(overrides: Partial<Goal> = {}): Goal {
     target_amount: "100000.00",
     target_date: null,
     notes: null,
+    is_active: false,
+    contribution_day: 31,
     current_value: "45210.50",
     progress: "0.452105",
     projection: null,
@@ -85,6 +88,7 @@ describe("GoalsPage", () => {
           projected_progress: "0.52",
           required_monthly_contribution: "3100.50",
           average_monthly_contribution: "800.25",
+          missing_this_month: "0",
           average_contribution_partial: true,
         },
       }),
@@ -116,6 +120,7 @@ describe("GoalsPage", () => {
           projected_progress: "0.52",
           required_monthly_contribution: "3100.50",
           average_monthly_contribution: "3200.75",
+          missing_this_month: "0",
           average_contribution_partial: false,
         },
       }),
@@ -143,6 +148,7 @@ describe("GoalsPage", () => {
           projected_progress: "1.005",
           required_monthly_contribution: "0",
           average_monthly_contribution: "0",
+          missing_this_month: "0",
           average_contribution_partial: false,
         },
       }),
@@ -169,6 +175,7 @@ describe("GoalsPage", () => {
           projected_progress: "0.4521050",
           required_monthly_contribution: "4565.79",
           average_monthly_contribution: null,
+          missing_this_month: "0",
           average_contribution_partial: false,
         },
       }),
@@ -225,6 +232,39 @@ describe("GoalsPage", () => {
     expect(section.querySelector(".goal-ring-success")).not.toBeNull();
   });
 
+  it("makes a goal active from its menu and says when it projects nothing", async () => {
+    vi.mocked(goalsApi.listGoals).mockResolvedValueOnce([goal()]).mockResolvedValue([goal({ is_active: true })]);
+    vi.mocked(goalsApi.setGoalActive).mockResolvedValue(goal({ is_active: true }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Ações de Cem mil investidos" }));
+    await userEvent.click(await screen.findByText("Tornar ativa"));
+
+    expect(goalsApi.setGoalActive).toHaveBeenCalledWith(goal().id, true);
+    expect(await screen.findByText("Ativa")).toBeVisible();
+    expect(screen.getByText("Sem uma data-alvo futura, nenhum aporte entra no saldo projetado.")).toBeVisible();
+  });
+
+  it("asks for this month's deposit when it is the last one needed", async () => {
+    vi.mocked(goalsApi.listGoals).mockResolvedValue([goal({
+      is_active: true, target_date: "2099-12-31",
+      projection: {
+        status: "behind", months_remaining: 3, monthly_return: null, return_from: null, return_partial: false,
+        projected_value: "99567.00", projected_progress: "0.99567", missing_this_month: "433.25",
+        required_monthly_contribution: "0", average_monthly_contribution: null, average_contribution_partial: false,
+      },
+    })]);
+    renderPage();
+    expect(await screen.findByText("Falta aportar neste mês")).toBeVisible();
+    expect(screen.getAllByText(/433,25/)).toHaveLength(2);
+    expect(screen.queryByText("Nenhum — a valorização basta")).toBeNull();
+  });
+
+  it("says what is missing is due when the target date is today", async () => {
+    vi.mocked(goalsApi.listGoals).mockResolvedValue([goal({ is_active: true, target_date: zonedToday("America/Sao_Paulo") })]);
+    renderPage();
+    expect(await screen.findByText(/A data-alvo é hoje/)).toBeVisible();
+  });
+
   it("creates a goal from the form and refreshes the list", async () => {
     vi.mocked(goalsApi.listGoals).mockResolvedValue([]);
     vi.mocked(goalsApi.createGoal).mockResolvedValue(goal());
@@ -243,6 +283,7 @@ describe("GoalsPage", () => {
         target_amount: "100000.00",
         target_date: null,
         notes: null,
+        contribution_day: 31,
       }),
     );
     await waitFor(() => expect(goalsApi.listGoals).toHaveBeenCalledTimes(2));

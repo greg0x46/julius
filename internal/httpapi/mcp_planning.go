@@ -90,7 +90,7 @@ func RegisterMCPPlanningTools(server *sdk.Server, conn *sql.DB) {
 	addPlanningTool(server, "get_investment_portfolio", "Investment positions and returns as of to. Modified Dietz rates; costs counted once; unavailable positions excluded with reasons. Native figures and dated FX retained. No scenarios. Narrow account_id if output exceeds 256 KiB.", func(ctx context.Context, in mcpPortfolioInput) (investmentPeriodDTO, error) {
 		return mcpPortfolio(ctx, conn, in)
 	})
-	addPlanningTool(server, "list_goals", "Goals with current progress and required end-of-month contributions, in BRL. Derived on read; no scenarios. Projected value assumes no new contributions and a trailing measured monthly return (zero when null); status is on_track when average_monthly_contribution (trailing, net of withdrawals; none when null) covers the required one; return_partial and average_contribution_partial disclose incomplete history.", func(ctx context.Context, in mcpPage) (mcpItems[goalDTO], error) {
+	addPlanningTool(server, "list_goals", "Goals with current progress and required end-of-month contributions, in BRL. Derived on read; no scenarios. Projected value assumes no new contributions and a trailing measured monthly return (zero when null); missing_this_month is what is left of this month's contribution, fixed when the month begins, and required_monthly_contribution what each following month takes; status is on_track when average_monthly_contribution (trailing, net of withdrawals; none when null) covers the required one; return_partial and average_contribution_partial disclose incomplete history. The is_active goal (at most one) has its contribution projected as cash outflow on contribution_day (31 = last day of the month).", func(ctx context.Context, in mcpPage) (mcpItems[goalDTO], error) {
 		loc, err := settings.Location(ctx, conn)
 		if err != nil {
 			return mcpItems[goalDTO]{}, err
@@ -415,7 +415,7 @@ func mcpEvents(ctx context.Context, conn *sql.DB, in mcpProjectionInput) (mcpIte
 	for i, e := range list {
 		items[i] = mcpProjectionEvent{e.ScenarioID, e.EventKey, string(e.ScenarioKind), e.Date.Format(time.DateOnly), e.Description, e.Amount.String(), e.CategoryID, string(e.Tier), string(e.Source), e.PayableID, e.Realized, e.RealizationOrigin, e.Detached}
 	}
-	return mcpPaginate(items, in.mcpPage, "Active non-standalone commitments plus explicit scenario_ids. Signed BRL amounts; realized events remain visible here but are suppressed in timeline projections.")
+	return mcpPaginate(items, in.mcpPage, "Active non-standalone commitments plus explicit scenario_ids; the active goal's contributions are only in get_timeline. Signed BRL amounts; realized events remain visible here but are suppressed in timeline projections.")
 }
 
 type mcpTimelineInput struct {
@@ -460,7 +460,7 @@ func mcpBuildTimeline(ctx context.Context, conn *sql.DB, in mcpTimelineInput) (m
 	if err != nil {
 		return mcpTimeline{}, err
 	}
-	out := mcpTimeline{valuationDTO: v, ScenarioIDs: ids, Assumptions: "Active non-standalone commitments plus explicit scenario_ids. Cash anchored at reference_date; end-of-day points. Current reference-currency FX applies across the projection; not an FX forecast.", Series: timelineSeriesToDTO(s), PeriodTotals: periodTotalsToDTO(timeline.TotalsForPeriod(s))}
+	out := mcpTimeline{valuationDTO: v, ScenarioIDs: ids, Assumptions: "Active non-standalone commitments and the active goal's contributions (source meta) plus explicit scenario_ids. Cash anchored at reference_date; end-of-day points. Current reference-currency FX applies across the projection; not an FX forecast.", Series: timelineSeriesToDTO(s), PeriodTotals: periodTotalsToDTO(timeline.TotalsForPeriod(s))}
 	out.PeriodTotals.Totals = s.Totals
 	out.PeriodTotals.Reporting = &out.Series.Reporting
 	v.series(&out.Series)

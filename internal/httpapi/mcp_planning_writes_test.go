@@ -194,6 +194,8 @@ func TestMCPPlanningWriteValidationAndScope(t *testing.T) {
 		}
 		for _, in := range []httpapi.MCPWriteRequest{
 			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"-1"}`)},
+			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","contribution_day":0}`)},
+			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","contribution_day":45}`)},
 			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"unknown","target_amount":"1"}`)},
 			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","target_date":"2026-02-30"}`)},
 			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":1}`)},

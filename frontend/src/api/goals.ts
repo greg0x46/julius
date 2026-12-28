@@ -64,6 +64,15 @@ export function updateGoal(goalId: string, write: GoalWrite): Promise<Goal> {
   );
 }
 
+export function setGoalActive(goalId: string, active: boolean): Promise<Goal> {
+  return send(
+    `/api/goals/${encodeURIComponent(goalId)}/active`,
+    { method: "PUT", headers: json, body: JSON.stringify({ is_active: active }) },
+    200,
+    parseGoal,
+  );
+}
+
 export function deleteGoal(goalId: string): Promise<void> {
   return send(
     `/api/goals/${encodeURIComponent(goalId)}`,

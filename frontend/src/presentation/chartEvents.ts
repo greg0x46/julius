@@ -3,7 +3,7 @@ import type { TimelineDayPoint, TimelineEntry } from "../api/contracts";
 import { formatDayMonth } from "./dates";
 import { compareDecimals, sumDecimals } from "./decimal";
 
-export type ChartEventKind = "bill" | "installment" | "recurring";
+export type ChartEventKind = "bill" | "installment" | "recurring" | "contribution";
 
 export interface ChartEvent {
   kind: ChartEventKind;
@@ -25,6 +25,7 @@ function kindOf(entry: TimelineEntry): ChartEventKind | null {
   if (entry.source === "real" && entry.tier === "confirmado") return "bill";
   if (entry.source === "plano_pagamento") return "installment";
   if (entry.source === "recorrente") return "recurring";
+  if (entry.source === "meta") return "contribution";
   return null;
 }
 
@@ -36,6 +37,7 @@ function shorten(text: string): string {
 function labelOf(kind: ChartEventKind, description: string, language: Language): string {
   if (kind === "bill") return translate(language, "eventBill");
   if (kind === "installment") return translate(language, "eventInstallment");
+  if (kind === "contribution") return translate(language, "eventContribution");
   return shorten(description) || translate(language, "eventRecurrence");
 }
 

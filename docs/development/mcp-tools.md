@@ -44,7 +44,8 @@ Hypothetical standalone scenarios require explicit `scenario_ids` (maximum 20),
 even when marked active. Omitting IDs or passing `[]` includes only active
 non-standalone commitments. Selected IDs add to those commitments; unknown IDs
 are rejected. This explicit MCP selection differs from the application's default
-timeline, which includes all active scenarios. Investments, wealth, goals and
+timeline, which includes all active scenarios. Both include the active goal's
+contributions (source `meta`); `list_projection_events` does not. Investments, wealth, goals and
 payable balances never include hypotheticals.
 
 Tools reuse Julius's domain engines and application formatters. Monetary values,
@@ -143,7 +144,7 @@ Discovery publishes the body fields and exact string amount schema.
 | `update_category` | At least one of `name`, `is_active`, `icon`, `color`; deactivate instead of delete |
 | `create_automation_rule`, `update_automation_rule` | `name`, `is_active`, `logic_operator`, `conditions`, `actions` as in `/api/automation-rules`; `apply_retroactively` must be omitted or false |
 | `delete_automation_rule` | `{}`; previous category/inclusion decisions remain |
-| `create_goal`, `update_goal` | `name`, `metric` (`invested_value`), positive BRL `target_amount`; optional `target_date` (`YYYY-MM-DD` or null), `notes`; updates replace the goal fields |
+| `create_goal`, `update_goal` | `name`, `metric` (`invested_value`), positive BRL `target_amount`; optional `target_date` (`YYYY-MM-DD` or null), `notes`, `contribution_day` (1-31, kept when omitted); updates replace the goal fields |
 | `delete_goal` | `{}`; removes the target without changing investments |
 | `create_scenario`, `update_scenario` | `name`; standalone hypotheticals only; updates rename without changing activation |
 | `delete_scenario` | `{}`; removes the standalone scenario, its planned transactions and realization links, preserving real entries |

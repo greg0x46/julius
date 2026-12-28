@@ -58,8 +58,11 @@ type Projection struct {
 	ReturnFrom    *time.Time
 	ReturnPartial bool
 
-	ProjectedValue              decimal.Decimal
-	ProjectedProgress           decimal.Decimal
+	ProjectedValue    decimal.Decimal
+	ProjectedProgress decimal.Decimal
+	// MissingThisMonth is the part of this month's contribution not made yet;
+	// RequiredMonthlyContribution is what each following month takes.
+	MissingThisMonth            decimal.Decimal
 	RequiredMonthlyContribution decimal.Decimal
 	// AverageMonthlyContribution is contributions minus withdrawals per month
 	// over the trailing window, zero for a net withdrawal. Nil when the
@@ -79,6 +82,13 @@ type ReturnEstimate struct {
 	Contribution *decimal.Decimal
 	// ContributionPartial says some movements are unknown.
 	ContributionPartial bool
+	// ThisMonth is the net amount put in during the calendar month so far.
+	// Dividends and other income are not withdrawals.
+	ThisMonth decimal.Decimal
+	// ahead is what the current value holds from operations dated after today.
+	ahead decimal.Decimal
+	// opening is where the month began; nil leaves its amount to today's figures.
+	opening *monthOpening
 }
 
 // estimateReturn measures the investments over the trailing window ending
@@ -86,7 +96,13 @@ type ReturnEstimate struct {
 // what was contributed to it.
 func estimateReturn(ctx context.Context, q Querier, today time.Time) (ReturnEstimate, error) {
 	from := dates.AddMonths(today, -returnWindowMonths)
-	valued := valuation.New(exchange.New(q, nil), today)
+	// Rates are dated in UTC: where the local day is already the next one, its
+	// rate does not exist yet.
+	rateDay := today
+	if utc := dates.Day(time.Now().UTC()); utc.Before(today) {
+		rateDay = utc
+	}
+	valued := valuation.New(exchange.New(q, nil), rateDay)
 	portfolio, err := investments.BuildPortfolioValued(ctx, q, investments.PortfolioQuery{From: &from, To: today}, valued)
 	if err != nil {
 		return ReturnEstimate{}, err
@@ -98,12 +114,22 @@ func estimateReturn(ctx context.Context, q Querier, today time.Time) (ReturnEsti
 	if err != nil {
 		return ReturnEstimate{}, err
 	}
+	if err := est.readMonth(ctx, q, portfolio, valued, today); err != nil {
+		return ReturnEstimate{}, err
+	}
 	if flows.Since != nil && daysBetween(*flows.Since, today) >= minReturnDays {
 		months := contributionMonths(*flows.Since, today)
 		// Withdrawing more than contributing is no contribution, not a negative one.
 		contribution := decimal.Max(flows.Net, decimal.Zero).DivRound(decimal.NewFromInt(int64(months)), 10)
 		est.Contribution, est.ContributionPartial = &contribution, flows.Partial
 	}
+	est.Monthly, est.From = measuredReturn(portfolio, from, today)
+	return est, nil
+}
+
+// measuredReturn is the monthly rate the portfolio earned over [from, to] and
+// the day it starts from; nil when it cannot be measured.
+func measuredReturn(portfolio investments.Portfolio, from, today time.Time) (*decimal.Decimal, *time.Time) {
 	// The Dietz rate averages capital over the whole requested window; when no
 	// position held capital from its start, rescale it to the history actually
 	// held (Dietz over [start, today]).
@@ -118,16 +144,75 @@ func estimateReturn(ctx context.Context, q Querier, today time.Time) (ReturnEsti
 	}
 	windowDays, days := daysBetween(opening, today), daysBetween(start, today)
 	if days < minReturnDays || windowDays <= 0 {
-		return est, nil
+		return nil, nil
 	}
 	if portfolio.Totals.YieldRate == nil {
-		return est, nil
+		return nil, nil
 	}
 	period := portfolio.Totals.YieldRate.Mul(decimal.NewFromInt(int64(days))).DivRound(decimal.NewFromInt(int64(windowDays)), rateScale)
 	if monthly, ok := monthlyRate(period, days); ok {
-		est.Monthly, est.From = &monthly, &start
+		return &monthly, &start
 	}
-	return est, nil
+	return nil, nil
+}
+
+// monthOpening is the last day of the previous month: the invested value and
+// the return measured then.
+type monthOpening struct {
+	day     time.Time
+	value   decimal.Decimal
+	monthly *decimal.Decimal
+}
+
+// readMonth fills what happened since the month began. An operation dated
+// ahead only counts on its day, except for the part a bank transaction already
+// stands for: the cash figures have that one.
+func (est *ReturnEstimate) readMonth(ctx context.Context, q Querier, portfolio investments.Portfolio, valued *valuation.Valuation, today time.Time) error {
+	valuedOn := func(day time.Time) *valuation.Valuation { return valuation.New(exchange.New(q, nil), day) }
+	opening := monthOpening{day: today.AddDate(0, 0, -today.Day())}
+	flows, err := portfolio.ValueFlows(ctx, q, valued, valuedOn, opening.day)
+	if err != nil {
+		return err
+	}
+	nextMonth := dates.AddMonths(opening.day.AddDate(0, 0, 1), 1)
+	for _, flow := range flows {
+		paid := flow.Paid
+		if flow.Day.After(today) {
+			paid = flow.Linked
+			est.ahead = est.ahead.Add(flow.Cash.Sub(flow.Linked))
+		}
+		if !flow.Income && flow.Day.Before(nextMonth) {
+			est.ThisMonth = est.ThisMonth.Add(paid)
+		}
+	}
+
+	from := dates.AddMonths(opening.day, -returnWindowMonths)
+	then, err := investments.BuildPortfolioValued(ctx, q, investments.PortfolioQuery{From: &from, To: opening.day}, valuedOn(opening.day))
+	if err != nil {
+		return err
+	}
+	opening.monthly, _ = measuredReturn(then, from, opening.day)
+	if opening.value, err = investments.ValueAtClose(ctx, q, opening.day, today, valued, valuedOn); err != nil {
+		return err
+	}
+	est.opening = &opening
+	return nil
+}
+
+// asked is what the month takes, fixed when it began: price moves and deposits
+// since then only change the following months. Not positive when the return
+// alone was enough.
+func (o *monthOpening) asked(target decimal.Decimal, targetDay time.Time, slots int) *decimal.Decimal {
+	if o == nil {
+		return nil
+	}
+	rate := decimal.Zero
+	if o.monthly != nil {
+		rate = *o.monthly
+	}
+	growth := compoundOver(rate, averageMonths(daysBetween(o.day, targetDay)))
+	amount := requiredContribution(target.Sub(o.value.Mul(growth)), rate, slots)
+	return &amount
 }
 
 // contributionMonths is how many months counted back from today it takes to
@@ -172,46 +257,79 @@ func monthsUntil(today, target time.Time) int {
 	return n
 }
 
-// project compounds current at the monthly rate (nil is no appreciation) for
-// `months` months and solves the end-of-month contribution that reaches the
-// target, on track when the average contribution covers it (nil is none).
-// months must be positive.
-func project(current, target decimal.Decimal, monthly, average *decimal.Decimal, months int) Projection {
-	rate := decimal.Zero
-	if monthly != nil {
-		rate = *monthly
-	}
+// compound is the growth of one unit over `months` months at the monthly rate.
+func compound(rate decimal.Decimal, months int) decimal.Decimal {
 	growth := decimal.NewFromInt(1)
 	step := rate.Add(growth)
 	for i := 0; i < months; i++ {
 		growth = growth.Mul(step).Round(rateScale)
 	}
+	return growth
+}
+
+// compoundOver is compound for a span that need not be a whole number of months.
+func compoundOver(rate, span decimal.Decimal) decimal.Decimal {
+	whole := span.Floor()
+	growth := compound(rate, int(whole.IntPart()))
+	step, rest := rate.Add(decimal.NewFromInt(1)), span.Sub(whole)
+	if rest.IsZero() || !step.IsPositive() {
+		return growth
+	}
+	partial, err := step.PowWithPrecision(rest, rateScale)
+	if err != nil {
+		return growth
+	}
+	return growth.Mul(partial).Round(rateScale)
+}
+
+func averageMonths(days int) decimal.Decimal {
+	return decimal.NewFromInt(int64(days)).DivRound(decimal.RequireFromString(avgMonthDays), rateScale)
+}
+
+// horizon is the way to the target date. span is its exact length in average
+// months, so appreciation accrues by the day; months is the figure shown and
+// slots the deposits left (contributionSlots).
+type horizon struct {
+	months, slots int
+	span          decimal.Decimal
+}
+
+// monthSoFar is this month's net contribution, already in the current value, and
+// what the month takes (nil when unknown).
+type monthSoFar struct {
+	contributed decimal.Decimal
+	asked       *decimal.Decimal
+}
+
+// project compounds current at the monthly rate (nil is no appreciation)
+// over the horizon and solves the end-of-month contribution that reaches the
+// target, on track when the average contribution covers it (nil is none).
+func project(current, target decimal.Decimal, monthly, average *decimal.Decimal, month monthSoFar, h horizon) Projection {
+	rate := decimal.Zero
+	if monthly != nil {
+		rate = *monthly
+	}
+	growth := compoundOver(rate, h.span)
 	projected := current.Mul(growth)
 	p := Projection{
-		MonthsRemaining:            months,
+		MonthsRemaining:            h.months,
 		MonthlyReturn:              monthly,
 		ProjectedValue:             projected,
 		ProjectedProgress:          projected.Div(target),
 		AverageMonthlyContribution: average,
 	}
+	p.MissingThisMonth, p.RequiredMonthlyContribution = splitContributions(current, target, rate, growth, month, h.slots)
+	needed := p.RequiredMonthlyContribution
+	if needed.IsZero() {
+		needed = p.MissingThisMonth // one last deposit covers the rest
+	}
 	switch {
 	case current.GreaterThanOrEqual(target):
 		p.Status = StatusReached
-		return p
-	case projected.GreaterThanOrEqual(target):
+	case needed.IsZero(), average != nil && average.GreaterThanOrEqual(needed):
 		p.Status = StatusOnTrack
-		return p
-	}
-	gap := target.Sub(projected)
-	annuity := growth.Sub(decimal.NewFromInt(1))
-	if rate.IsZero() || annuity.IsZero() {
-		p.RequiredMonthlyContribution = gap.DivRound(decimal.NewFromInt(int64(months)), 10)
-	} else {
-		p.RequiredMonthlyContribution = gap.Mul(rate).DivRound(annuity, 10)
-	}
-	p.Status = StatusBehind
-	if average != nil && average.GreaterThanOrEqual(p.RequiredMonthlyContribution) {
-		p.Status = StatusOnTrack
+	default:
+		p.Status = StatusBehind
 	}
 	return p
 }
@@ -222,11 +340,19 @@ func projectGoal(g Goal, est ReturnEstimate, today time.Time) *Projection {
 	if g.TargetDate == nil {
 		return nil
 	}
-	months := monthsUntil(today, dates.Day(*g.TargetDate))
+	target := dates.Day(*g.TargetDate)
+	months := monthsUntil(today, target)
 	if months == 0 || months > maxProjectionMonths {
 		return nil
 	}
-	p := project(g.CurrentValue, g.TargetAmount, est.Monthly, est.Contribution, months)
+	slots := contributionSlots(today, target, g.ContributionDay)
+	current := g.CurrentValue.Sub(est.ahead)
+	month := monthSoFar{est.ThisMonth, est.opening.asked(g.TargetAmount, target, slots)}
+	p := project(current, g.TargetAmount, est.Monthly, est.Contribution, month, horizon{
+		months: months,
+		slots:  slots,
+		span:   averageMonths(daysBetween(today, target)),
+	})
 	p.ReturnFrom, p.ReturnPartial = est.From, est.Partial
 	p.AverageContributionPartial = est.ContributionPartial
 	return &p

@@ -142,6 +142,7 @@ export function PeriodBalanceCard({ period }: { period: Period }) {
             ))}
           </p>
         )}
+        {timeline.base?.goal_contribution_unavailable && <p className="period-balance-note">{t("goalContributionUnavailable")}</p>}
         <ReportingDetails report={totals?.reporting} totals={totals?.totals} />
       </section>
     </ReportValuation>

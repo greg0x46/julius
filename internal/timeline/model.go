@@ -5,7 +5,7 @@
 // Entries, so reconciliation across presentation layers is guaranteed by
 // construction rather than by convention.
 //
-// The three sources and the tiers they produce:
+// The four sources and the tiers they produce:
 //
 //   - real transactions — Realizado, or Confirmado for a credit-card
 //     purchase re-dated to its bill's due date;
@@ -14,7 +14,9 @@
 //     "what if" the caller explicitly selected;
 //   - recurring commitments — Projetado, and only for occurrences that no
 //     real transaction has reconciled; a reconciled one is already in the
-//     series as its real transaction.
+//     series as its real transaction;
+//   - the active goal — Projetado, the contributions it still takes; what was
+//     already contributed this month is left out by goals.
 //
 // This package knows nothing of payables: a plan's link to one stays
 // encapsulated in scenarios (Scenario.PayableID/Kind).
@@ -50,6 +52,7 @@ const (
 	SourceRecurring   = timelinetypes.SourceRecurring
 	SourcePayablePlan = timelinetypes.SourcePayablePlan
 	SourceScenario    = timelinetypes.SourceScenario
+	SourceGoal        = timelinetypes.SourceGoal
 )
 
 // Entry is one atomic cash-flow item — the one shape every consumer reads,
@@ -93,6 +96,9 @@ type Series struct {
 	Points              []DayPoint
 	Entries             []Entry
 	StartingBalance     decimal.Decimal
-	LowestBalance       DayPoint   // minimum from reference onward, or the window's minimum for a wholly historical series
-	FirstNegative       *time.Time // first negative point from reference onward; nil for wholly historical windows
+	LowestBalance       DayPoint // minimum from reference onward, or the window's minimum for a wholly historical series
+	// GoalContributionUnavailable says the active goal's contribution could not
+	// be computed for lack of an exchange rate, so the projection leaves it out.
+	GoalContributionUnavailable bool
+	FirstNegative               *time.Time // first negative point from reference onward; nil for wholly historical windows
 }

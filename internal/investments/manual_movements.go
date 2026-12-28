@@ -18,9 +18,9 @@ import (
 // provider sent plus what the owner recorded for it. Readers that rebuild a
 // holding's history select from it instead of the provider table alone.
 const SyncedMovementsSource = `(
-	SELECT investment_id, direction, quantity, amount, occurred_at, trade_date FROM financial_investment_transactions
+	SELECT investment_id, movement_type, direction, quantity, amount, occurred_at, trade_date FROM financial_investment_transactions
 	UNION ALL
-	SELECT investment_id, direction, quantity, amount, NULL, trade_date FROM manual_investment_movements
+	SELECT investment_id, movement_type, direction, quantity, amount, NULL, trade_date FROM manual_investment_movements
 )`
 
 // ManualMovementKind uses the provider's movement vocabulary so a manual

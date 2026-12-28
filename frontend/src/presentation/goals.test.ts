@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Goal } from "../api/contracts";
-import { goalPercent, sortGoals } from "./goals";
+import { goalPercent, goalReached, sortGoals } from "./goals";
 
 describe("goalPercent", () => {
   it.each([
@@ -21,9 +21,19 @@ describe("goalPercent", () => {
   });
 });
 
+describe("goalReached", () => {
+  it("follows the projection, which leaves out operations dated ahead", () => {
+    const at = (progress: string, status?: string) => ({ progress, projection: status ? { status } : null }) as Goal;
+    expect(goalReached(at("1.1", "behind"))).toBe(false);
+    expect(goalReached(at("1", "reached"))).toBe(true);
+    expect(goalReached(at("1"))).toBe(true);
+    expect(goalReached(at("0.99"))).toBe(false);
+  });
+});
+
 describe("sortGoals", () => {
   const goal = (name: string, target_amount: string, progress: string) =>
-    ({ name, target_amount, progress }) as Goal;
+    ({ name, target_amount, progress, projection: null }) as Goal;
 
   it("puts open goals first, each group from the smallest target to the largest", () => {
     const sorted = sortGoals([

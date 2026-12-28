@@ -36,6 +36,21 @@ With fewer than 30 days of history there is no average, and only returns count. 
 undated goal or a target date today/in the past. These are estimates, not promised
 returns or scheduled transfers.
 
+### Include a goal's contribution in your projected balance
+
+1. Give the goal a future target date and choose its contribution day (the last
+   day of the month by default).
+2. In the goal's menu, choose **Tornar ativa** (Make active). Only one goal is
+   active at a time.
+3. Open Today. It shows the active goal, and the required contribution leaves
+   the projected balance on that day of each month until the target date. It also
+   lowers the daily allowance and appears among upcoming payments.
+
+What you already contributed this month is discounted. If the day passes without
+a contribution, the missing amount is due today until you make it. If you already
+track the same deposit as a recurring payment, deactivate one of them so it is not
+counted twice. Julius never moves money.
+
 ## Track a debt or receivable
 
 1. Open Payables (`/pendencias`) and create a debt or receivable with its BRL

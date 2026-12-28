@@ -3,10 +3,11 @@ package httpapi_test
 import (
 	"net/http"
 	"testing"
+	"time"
 )
 
 var goalResponseKeys = []string{
-	"id", "name", "metric", "target_amount", "target_date", "notes",
+	"id", "name", "metric", "target_amount", "target_date", "notes", "is_active", "contribution_day",
 	"current_value", "progress", "projection", "currency_code", "created_at", "updated_at",
 }
 
@@ -41,7 +42,7 @@ func TestGoalLifecycleOverHTTP(t *testing.T) {
 	projection, _ := created["projection"].(map[string]any)
 	assertInvestmentKeys(t, "projection", projection, []string{
 		"status", "months_remaining", "monthly_return", "return_from", "return_partial",
-		"projected_value", "projected_progress", "required_monthly_contribution", "average_monthly_contribution", "average_contribution_partial",
+		"projected_value", "projected_progress", "missing_this_month", "required_monthly_contribution", "average_monthly_contribution", "average_contribution_partial",
 	})
 	if projection["status"] != "behind" || projection["monthly_return"] != nil || projection["return_from"] != nil {
 		t.Errorf("projection = %+v", projection)
@@ -81,6 +82,62 @@ func TestGoalLifecycleOverHTTP(t *testing.T) {
 	}
 }
 
+func TestActiveGoalContributionEntersTheTimeline(t *testing.T) {
+	srv, _ := newTestServer(t)
+	today := time.Now().UTC()
+	target := time.Date(today.Year()+1, today.Month(), 28, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	create := func(name string) string {
+		return investmentID(t, investmentCall(t, srv, http.MethodPost, "/api/goals", map[string]any{
+			"name": name, "metric": "invested_value", "target_amount": "130000", "target_date": target, "contribution_day": 10,
+		}, http.StatusCreated))
+	}
+	first, second := create("Reserva"), create("Casa")
+	contributions := func() []map[string]any {
+		body := investmentCall(t, srv, http.MethodGet, "/api/timeline?reference_date="+today.Format(time.DateOnly)+
+			"&from="+today.Format(time.DateOnly)+"&to="+target, nil, http.StatusOK)
+		var out []map[string]any
+		for _, raw := range body["base"].(map[string]any)["entries"].([]any) {
+			if entry := raw.(map[string]any); entry["source"] == "meta" {
+				out = append(out, entry)
+			}
+		}
+		return out
+	}
+	if got := contributions(); len(got) != 0 {
+		t.Fatalf("no goal is active, got %+v", got)
+	}
+	activate := func(id string, on bool) {
+		t.Helper()
+		if got := investmentCall(t, srv, http.MethodPut, "/api/goals/"+id+"/active", map[string]any{"is_active": on}, http.StatusOK); got["is_active"] != on {
+			t.Fatalf("activate = %+v", got)
+		}
+	}
+	activate(first, true)
+	activate(second, true)
+	active := 0
+	for _, g := range investmentItems(t, srv, "/api/goals") {
+		if g["is_active"] == true {
+			active++
+		}
+	}
+	got := contributions()
+	if active != 1 || len(got) < 12 || got[0]["description"] != "Aporte: Casa" || got[0]["tier"] != "projetado" {
+		t.Fatalf("active = %d, contributions = %+v", active, got)
+	}
+	activate(second, false)
+	if got := contributions(); len(got) != 0 {
+		t.Fatalf("deactivated goal still projected: %+v", got)
+	}
+
+	const missing = "/api/goals/11111111-1111-4111-8111-111111111111/active"
+	if slug := investmentProblem(t, srv, http.MethodPut, missing, map[string]any{"is_active": true}, http.StatusNotFound); slug != "goal-not-found" {
+		t.Errorf("slug = %q", slug)
+	}
+	if slug := investmentProblem(t, srv, http.MethodPut, "/api/goals/"+first+"/active", map[string]any{}, http.StatusBadRequest); slug != "invalid-goal-input" {
+		t.Errorf("slug = %q", slug)
+	}
+}
+
 func TestGoalRefusalsOverHTTP(t *testing.T) {
 	srv, _ := newTestServer(t)
 	valid := func(overrides map[string]any) map[string]any {
@@ -99,6 +156,8 @@ func TestGoalRefusalsOverHTTP(t *testing.T) {
 		"bad date":        valid(map[string]any{"target_date": "31/12/2027"}),
 		"unknown metric":  valid(map[string]any{"metric": "net_worth"}),
 		"missing metric":  valid(map[string]any{"metric": ""}),
+		"day zero":        valid(map[string]any{"contribution_day": 0}),
+		"day 32":          valid(map[string]any{"contribution_day": 32}),
 		"unknown field":   valid(map[string]any{"portfolio_id": "x"}),
 	} {
 		t.Run(name, func(t *testing.T) {

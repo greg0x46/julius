@@ -17,18 +17,20 @@ import (
 const goalCurrency = "BRL"
 
 type goalDTO struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name"`
-	Metric       string             `json:"metric"`
-	TargetAmount string             `json:"target_amount"`
-	TargetDate   *string            `json:"target_date"`
-	Notes        *string            `json:"notes"`
-	CurrentValue string             `json:"current_value"`
-	Progress     string             `json:"progress"`
-	Projection   *goalProjectionDTO `json:"projection"`
-	CurrencyCode string             `json:"currency_code"`
-	CreatedAt    time.Time          `json:"created_at"`
-	UpdatedAt    time.Time          `json:"updated_at"`
+	ID              string             `json:"id"`
+	Name            string             `json:"name"`
+	Metric          string             `json:"metric"`
+	TargetAmount    string             `json:"target_amount"`
+	TargetDate      *string            `json:"target_date"`
+	Notes           *string            `json:"notes"`
+	IsActive        bool               `json:"is_active"`
+	ContributionDay int                `json:"contribution_day"`
+	CurrentValue    string             `json:"current_value"`
+	Progress        string             `json:"progress"`
+	Projection      *goalProjectionDTO `json:"projection"`
+	CurrencyCode    string             `json:"currency_code"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
 }
 
 // goalProjectionDTO is the goal at its target date: ratios and money are
@@ -43,6 +45,7 @@ type goalProjectionDTO struct {
 	ReturnPartial               bool    `json:"return_partial"`
 	ProjectedValue              string  `json:"projected_value"`
 	ProjectedProgress           string  `json:"projected_progress"`
+	MissingThisMonth            string  `json:"missing_this_month"`
 	RequiredMonthlyContribution string  `json:"required_monthly_contribution"`
 	AverageMonthlyContribution  *string `json:"average_monthly_contribution"`
 	AverageContributionPartial  bool    `json:"average_contribution_partial"`
@@ -60,6 +63,7 @@ func goalProjectionToDTO(p *goals.Projection) *goalProjectionDTO {
 		ReturnPartial:               p.ReturnPartial,
 		ProjectedValue:              money.CanonicalDecimal(p.ProjectedValue),
 		ProjectedProgress:           money.CanonicalDecimal(p.ProjectedProgress),
+		MissingThisMonth:            money.CanonicalDecimal(p.MissingThisMonth),
 		RequiredMonthlyContribution: money.CanonicalDecimal(p.RequiredMonthlyContribution),
 		AverageMonthlyContribution:  optionalMoney(p.AverageMonthlyContribution),
 		AverageContributionPartial:  p.AverageContributionPartial,
@@ -68,18 +72,20 @@ func goalProjectionToDTO(p *goals.Projection) *goalProjectionDTO {
 
 func goalToDTO(g goals.Goal) goalDTO {
 	return goalDTO{
-		ID:           g.ID,
-		Name:         g.Name,
-		Metric:       string(g.Metric),
-		TargetAmount: money.CanonicalDecimal(g.TargetAmount),
-		TargetDate:   optionalDay(g.TargetDate),
-		Notes:        g.Notes,
-		CurrentValue: money.CanonicalDecimal(g.CurrentValue),
-		Progress:     money.CanonicalDecimal(g.Progress),
-		Projection:   goalProjectionToDTO(g.Projection),
-		CurrencyCode: goalCurrency,
-		CreatedAt:    g.CreatedAt,
-		UpdatedAt:    g.UpdatedAt,
+		ID:              g.ID,
+		Name:            g.Name,
+		Metric:          string(g.Metric),
+		TargetAmount:    money.CanonicalDecimal(g.TargetAmount),
+		TargetDate:      optionalDay(g.TargetDate),
+		Notes:           g.Notes,
+		IsActive:        g.IsActive,
+		ContributionDay: g.ContributionDay,
+		CurrentValue:    money.CanonicalDecimal(g.CurrentValue),
+		Progress:        money.CanonicalDecimal(g.Progress),
+		Projection:      goalProjectionToDTO(g.Projection),
+		CurrencyCode:    goalCurrency,
+		CreatedAt:       g.CreatedAt,
+		UpdatedAt:       g.UpdatedAt,
 	}
 }
 
@@ -89,6 +95,8 @@ type goalRequest struct {
 	TargetAmount investmentDecimal `json:"target_amount"`
 	TargetDate   *string           `json:"target_date"`
 	Notes        *string           `json:"notes"`
+	// ContributionDay omitted or null keeps the stored day.
+	ContributionDay *int `json:"contribution_day,omitempty"`
 }
 
 func (req goalRequest) toInput() (goals.Input, bool) {
@@ -97,10 +105,11 @@ func (req goalRequest) toInput() (goals.Input, bool) {
 		return goals.Input{}, false
 	}
 	input := goals.Input{
-		Name:         req.Name,
-		Metric:       goals.Metric(req.Metric),
-		TargetAmount: *target,
-		Notes:        req.Notes,
+		Name:            req.Name,
+		Metric:          goals.Metric(req.Metric),
+		TargetAmount:    *target,
+		Notes:           req.Notes,
+		ContributionDay: req.ContributionDay,
 	}
 	if req.TargetDate != nil && strings.TrimSpace(*req.TargetDate) != "" {
 		day, ok := investmentBodyDate(req.TargetDate)
@@ -114,7 +123,7 @@ func (req goalRequest) toInput() (goals.Input, bool) {
 
 func writeGoalInvalid(w http.ResponseWriter) {
 	writeProblem(w, http.StatusBadRequest, "invalid-goal-input", "Dados da meta inválidos",
-		"Informe um nome, a métrica, um valor alvo maior que zero e, se houver, a data no formato AAAA-MM-DD. "+invalidAmountDetail+" "+invalidDateDetail)
+		"Informe um nome, a métrica, um valor alvo maior que zero, o dia do aporte entre 1 e 31 e, se houver, a data no formato AAAA-MM-DD. "+invalidAmountDetail+" "+invalidDateDetail)
 }
 
 func writeGoalProblem(w http.ResponseWriter, err error) {
@@ -193,6 +202,30 @@ func handleUpdateGoal(conn *sql.DB) http.HandlerFunc {
 			return
 		}
 		goal, err := goals.Update(r.Context(), conn, r.PathValue("id"), input, loc)
+		if err != nil {
+			writeGoalProblem(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, goalToDTO(goal))
+	}
+}
+
+// handleSetGoalActive serves PUT /api/goals/{id}/active: at most one goal is
+// active, so turning one on turns any other off.
+func handleSetGoalActive(conn *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			IsActive *bool `json:"is_active"`
+		}
+		if err := decodeStrict(r, &req); err != nil || req.IsActive == nil {
+			writeProblem(w, http.StatusBadRequest, "invalid-goal-input", "Dados da meta inválidos", "Informe is_active como booleano.")
+			return
+		}
+		loc, ok := configuredZone(w, r, conn)
+		if !ok {
+			return
+		}
+		goal, err := goals.SetActive(r.Context(), conn, r.PathValue("id"), *req.IsActive, loc)
 		if err != nil {
 			writeGoalProblem(w, err)
 			return

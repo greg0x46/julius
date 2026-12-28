@@ -70,6 +70,7 @@ export function Upcoming() {
   const entries = timeline.base && upcomingPayments(timeline.base.entries, t("eventBill"));
   return (
     <Section title={t("upcomingView")}>
+      {timeline.base?.goal_contribution_unavailable && <p className="home-tile-note">{t("goalContributionUnavailable")}</p>}
       {timeline.isLoading ? (
         <Skeleton active />
       ) : !entries || reportingError(timeline.error) ? (

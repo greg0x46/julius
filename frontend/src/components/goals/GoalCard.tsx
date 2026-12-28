@@ -1,10 +1,11 @@
 import { useTranslation } from "../../i18n/context";
 import { useId } from "react";
 
-import type { Goal } from "../../api/contracts";
+import { lastDayOfMonth, type Goal } from "../../api/contracts";
 import { formatDateOnly } from "../../presentation/dates";
-import { compareDecimals } from "../../presentation/decimal";
-import { goalMonthsLabel, goalPercent } from "../../presentation/goals";
+import { zonedToday } from "../../presentation/timezone";
+import { useTimezone } from "../../hooks/useTimezone";
+import { goalMonthsLabel, goalPercent, goalReached } from "../../presentation/goals";
 import { GoalIcon, TargetDateIcon } from "./GoalIcons";
 import { GoalProgressRing, type GoalProgressTone } from "./GoalProgressRing";
 import { GoalProjection } from "./GoalProjection";
@@ -23,18 +24,21 @@ export function GoalCard({
   goal,
   busy,
   onEdit,
+  onSetActive,
   onRemove,
 }: {
   goal: Goal;
   busy: boolean;
   onEdit: (goal: Goal) => void;
+  onSetActive: (goal: Goal, active: boolean) => void;
   onRemove: (goal: Goal) => void;
 }) {
   const { t, language } = useTranslation();
   const confirm = useConfirm();
   const headingId = useId();
+  const today = zonedToday(useTimezone());
   const percent = goalPercent(goal.progress);
-  const reached = compareDecimals(goal.progress, "1") >= 0;
+  const reached = goalReached(goal);
   const behind = !reached && goal.projection?.status === "behind";
   const tone: GoalProgressTone = reached ? "success" : behind ? "warning" : "accent";
 
@@ -55,6 +59,12 @@ export function GoalCard({
           <RecordMenu
             label={t("actionsFor", { name: goal.name })}
             items={[
+              {
+                key: "active",
+                label: goal.is_active ? t("deactivateGoal") : t("activateGoal"),
+                disabled: busy,
+                onClick: () => onSetActive(goal, !goal.is_active),
+              },
               { key: "edit", label: t("editGoal"), onClick: () => onEdit(goal) },
               {
                 key: "delete",
@@ -80,6 +90,7 @@ export function GoalCard({
                 {t("of")} <Money currencyCode={goal.currency_code} value={goal.target_amount} tone="neutral" />
               </span>
             </div>
+            {goal.is_active && <StatusTag tone="info">{t("activeGoal")}</StatusTag>}
             {reached ? (
               <StatusTag tone="success">{t("goalReached")}</StatusTag>
             ) : behind ? (
@@ -96,6 +107,15 @@ export function GoalCard({
           </span>
         </p>
         <GoalProjection goal={goal} />
+        {goal.is_active && !reached && (
+          <p className="goal-note">
+            {goal.projection === null
+              ? t(goal.target_date === today ? "activeGoalDueToday" : "activeGoalWithoutDate")
+              : goal.contribution_day === lastDayOfMonth
+                ? t("activeGoalLastDay")
+                : t("activeGoalDay", { day: String(goal.contribution_day) })}
+          </p>
+        )}
         {goal.notes !== null && <p className="goal-note">{goal.notes}</p>}
       </div>
     </section>

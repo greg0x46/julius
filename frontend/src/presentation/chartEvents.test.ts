@@ -58,6 +58,17 @@ describe("selectChartEvents", () => {
     expect(events.map((event) => event.label)).toEqual(["Parcela 28/10", "Salário 30/10"]);
   });
 
+  it("names the active goal's contribution", () => {
+    const events = selectChartEvents(
+      [entry({ source: "meta", tier: "projetado", date: "2026-10-28", description: "Aporte: Reserva", amount: "-900.00" })],
+      points,
+      reference,
+      3,
+    );
+
+    expect(events).toMatchObject([{ kind: "contribution", label: "Aporte 28/10", amount: "-900.00" }]);
+  });
+
   it("keeps the biggest events by exact amount, in date order", () => {
     const events = selectChartEvents(
       [

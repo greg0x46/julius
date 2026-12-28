@@ -83,6 +83,9 @@ type timelineSeriesDTO struct {
 	StartingBalance  string                `json:"starting_balance"`
 	LowestBalance    timelineDayPointDTO   `json:"lowest_balance"`
 	FirstNegative    *string               `json:"first_negative"`
+	// GoalContributionUnavailable: the projection leaves out the active goal's
+	// contribution because an investment has no exchange rate.
+	GoalContributionUnavailable bool `json:"goal_contribution_unavailable,omitempty"`
 }
 
 func timelineSeriesToDTO(s timeline.Series) timelineSeriesDTO {
@@ -108,6 +111,8 @@ func timelineSeriesToDTO(s timeline.Series) timelineSeriesDTO {
 		StartingBalance:  money.CanonicalDecimal(s.StartingBalance),
 		LowestBalance:    timelineDayPointToDTO(s.LowestBalance),
 		FirstNegative:    firstNegative,
+
+		GoalContributionUnavailable: s.GoalContributionUnavailable,
 	}
 }
 

@@ -3,7 +3,10 @@ package investments
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	dbtypes "github.com/greg0x46/julius/internal/db/types"
 	"github.com/greg0x46/julius/internal/money"
@@ -131,32 +134,10 @@ func addManualValues(ctx context.Context, q Querier, days []time.Time, values []
 }
 
 func addSyncedValues(ctx context.Context, q Querier, days []time.Time, values []DayValues) error {
-	rows, err := q.QueryContext(ctx, `SELECT fi.id, `+syncedHoldingColumns+` FROM financial_investments fi WHERE fi.balance IS NOT NULL`)
+	holdings, err := loadSyncedBalances(ctx, q)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	type synced struct {
-		id      string
-		holding SyncedHolding
-	}
-	var holdings []synced
-	for rows.Next() {
-		var s synced
-		var row syncedHoldingRow
-		if err := rows.Scan(append([]any{dbtypes.ID(&s.id)}, row.dests()...)...); err != nil {
-			return err
-		}
-		if s.holding, err = row.holding(); err != nil {
-			return err
-		}
-		holdings = append(holdings, s)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
-
 	cache := NewYieldCache()
 	for _, s := range holdings {
 		series, err := loadSyncedSeries(ctx, q, cache, s.id, s.holding, days[len(days)-1])
@@ -174,4 +155,149 @@ func addSyncedValues(ctx context.Context, q Querier, days []time.Time, values []
 		}
 	}
 	return nil
+}
+
+type syncedBalance struct {
+	id      string
+	balance decimal.Decimal
+	holding SyncedHolding
+}
+
+func loadSyncedBalances(ctx context.Context, q Querier) ([]syncedBalance, error) {
+	rows, err := q.QueryContext(ctx, `SELECT fi.id, fi.balance, `+syncedHoldingColumns+` FROM financial_investments fi WHERE fi.balance IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var holdings []syncedBalance
+	for rows.Next() {
+		var s syncedBalance
+		var balance string
+		var row syncedHoldingRow
+		if err := rows.Scan(append([]any{dbtypes.ID(&s.id), dbtypes.Decimal(&balance)}, row.dests()...)...); err != nil {
+			return nil, err
+		}
+		if s.holding, err = row.holding(); err != nil {
+			return nil, err
+		}
+		if s.balance, err = decimal.NewFromString(balance); err != nil {
+			return nil, err
+		}
+		holdings = append(holdings, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return holdings, nil
+}
+
+// ValueAtClose is the invested value at the end of day, in BRL at that day's
+// rates (now's for a currency without one), read from the history so that
+// later prices, movements and syncs do not move it. What Julius only learned
+// afterwards was already held: an opening balance counts by its amount, and a
+// provider holding without a price by its first one since, else by its balance,
+// less what was put in meanwhile.
+func ValueAtClose(ctx context.Context, q Querier, day, today time.Time, now *valuation.Valuation, valuedOn func(time.Time) *valuation.Valuation) (decimal.Decimal, error) {
+	values := []DayValues{{Balances: money.Balances{}, Complete: true}}
+	if err := addManualValues(ctx, q, []time.Time{day}, values); err != nil {
+		return decimal.Zero, err
+	}
+	balances := values[0].Balances
+	if err := addLaterOpenings(ctx, q, day, balances); err != nil {
+		return decimal.Zero, err
+	}
+	holdings, err := loadSyncedBalances(ctx, q)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	cache := NewYieldCache()
+	for _, s := range holdings {
+		series, err := loadSyncedSeries(ctx, q, cache, s.id, s.holding, today)
+		if err != nil {
+			return decimal.Zero, err
+		}
+		currency := s.holding.currency()
+		balances[currency] = balances.Get(currency).Add(series.netValueAt(day, today, s))
+	}
+	total := decimal.Zero
+	atDay := valuedOn(day)
+	for _, currency := range balances.Currencies() {
+		value, err := atDay.Convert(ctx, balances.Get(currency), currency)
+		if errors.Is(err, valuation.ErrMissingRate) {
+			value, err = now.Convert(ctx, balances.Get(currency), currency)
+		}
+		if err != nil {
+			return decimal.Zero, err
+		}
+		total = total.Add(value)
+	}
+	return total, nil
+}
+
+// netValueAt is the holding's part of ValueAtClose.
+func (s *syncedSeries) netValueAt(day, today time.Time, now syncedBalance) decimal.Decimal {
+	if s.heldBeyondMovements(day) {
+		partial := *s
+		partial.complete = false
+		s = &partial
+	}
+	value, ok := s.valueHeld(day)
+	priced := day
+	for !ok && priced.Before(today) {
+		priced = priced.AddDate(0, 0, 1)
+		value, ok = s.valueHeld(priced)
+	}
+	if !ok {
+		return decimal.Max(now.balance.Sub(s.flows(day, today)), decimal.Zero)
+	}
+	value = value.Sub(s.flows(day, priced))
+	// Prices are gross and the balance is net of the taxes provisioned on the
+	// gain, so take the share of them the gain of that day had.
+	if now.holding.Amount != nil && now.holding.AmountOriginal != nil {
+		taxes, gain := now.holding.Amount.Sub(now.balance), now.holding.Amount.Sub(*now.holding.AmountOriginal)
+		cost := now.holding.AmountOriginal.Sub(s.flows(day, today))
+		if gained := value.Sub(cost); taxes.IsPositive() && gain.GreaterThan(taxes) && gained.IsPositive() {
+			value = value.Sub(taxes.Mul(gained).DivRound(gain, 2))
+		}
+	}
+	return decimal.Max(value, decimal.Zero)
+}
+
+// heldBeyondMovements tells that today's quantity exceeds what was bought since
+// day, so part of it was already held although no movement says so. The 1% is
+// for units a title accrues.
+func (s *syncedSeries) heldBeyondMovements(day time.Time) bool {
+	for _, event := range s.events {
+		if event.day.After(day) && event.inflow && !event.income && event.quantity.IsZero() {
+			return false // units bought are unknown
+		}
+	}
+	return s.quantityKnown && s.quantityAt(day).GreaterThan(s.quantityNow.Mul(decimal.New(1, -2)))
+}
+
+// addLaterOpenings adds the opening balances registered with a date after day.
+func addLaterOpenings(ctx context.Context, q Querier, day time.Time, balances money.Balances) error {
+	rows, err := q.QueryContext(ctx, `
+		SELECT o.amount, a.currency_code
+		FROM investment_operations o JOIN investment_accounts a ON a.id = o.account_id
+		WHERE o.kind = 'initial_balance' AND o.occurred_on > ?
+		  AND (o.position_id IS NOT NULL OR (a.kind = 'manual' AND a.financial_account_id IS NULL))`, formatDate(day))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		var code *string
+		if err := rows.Scan(dbtypes.Decimal(&raw), &code); err != nil {
+			return err
+		}
+		amount, err := decimal.NewFromString(raw)
+		if err != nil {
+			return err
+		}
+		currency := valuation.Currency(code)
+		balances[currency] = balances.Get(currency).Add(amount)
+	}
+	return rows.Err()
 }

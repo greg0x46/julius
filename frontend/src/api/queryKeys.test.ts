@@ -105,10 +105,10 @@ describe("invalidation policies", () => {
     ]);
   });
 
-  it("goal change refreshes only goals", async () => {
+  it("goal change refreshes goals and the balance they project on", async () => {
     const { client, invalidateQueries } = spyClient();
     await invalidateAfterGoalChange(client);
-    expect(keysOf(invalidateQueries)).toEqual([["goals"]]);
+    expect(keysOf(invalidateQueries)).toEqual([["goals"], ["timeline"]]);
   });
 
   it("awaits every invalidation it starts", async () => {

@@ -192,3 +192,19 @@ func TestMCPPlanningWriteConsentDisclosure(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPGoalApprovalShowsTheContributionDay(t *testing.T) {
+	f := newWriteFixture(t, dbtest.OpenSQLite(t))
+	data := map[string]any{"name": "Synthetic", "metric": "invested_value", "target_amount": "1000", "contribution_day": 31}
+	id := f.applyPlanning(t, "create_goal", map[string]any{"data": data})
+	data["contribution_day"] = 5
+	out := f.call(t, "update_goal", map[string]any{"id": id, "data": data})
+	u, err := url.Parse(out.ApprovalURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := oauthRequest(f.handler, "GET", u.RequestURI(), "", nil, "").Body.String()
+	if strings.Count(body, "Dia do aporte") != 2 {
+		t.Fatalf("the approval must show the day before and after: %s", body)
+	}
+}

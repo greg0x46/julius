@@ -56,7 +56,8 @@ func previewMCPPlanningWrite(ctx context.Context, q transactions.Querier, p MCPW
 				return p, err
 			}
 			input, ok := req.toInput()
-			if !ok || strings.TrimSpace(req.Name) == "" || len(req.Name) > 200 || (req.Notes != nil && len(*req.Notes) > 4000) || input.Metric != goals.MetricInvestedValue || !input.TargetAmount.IsPositive() {
+			if !ok || strings.TrimSpace(req.Name) == "" || len(req.Name) > 200 || (req.Notes != nil && len(*req.Notes) > 4000) || input.Metric != goals.MetricInvestedValue || !input.TargetAmount.IsPositive() ||
+				(req.ContributionDay != nil && (*req.ContributionDay < 1 || *req.ContributionDay > goals.LastDayOfMonth)) {
 				return p, goals.ErrInvalidInput
 			}
 		}
@@ -70,11 +71,11 @@ func previewMCPPlanningWrite(ctx context.Context, q transactions.Querier, p MCPW
 				return p, err
 			}
 			// Only stored decisions are approved; progress remains derived on read.
-			if err = add(map[string]any{"id": g.ID, "name": g.Name, "metric": g.Metric, "target_amount": g.TargetAmount.String(), "target_date": goalToDTO(g).TargetDate, "notes": g.Notes, "updated_at": g.UpdatedAt}); err != nil {
+			if err = add(map[string]any{"id": g.ID, "name": g.Name, "metric": g.Metric, "target_amount": g.TargetAmount.String(), "target_date": goalToDTO(g).TargetDate, "notes": g.Notes, "contribution_day": g.ContributionDay, "is_active": g.IsActive, "updated_at": g.UpdatedAt}); err != nil {
 				return p, err
 			}
 		}
-		p.Effect = "Cria, altera ou exclui apenas a meta em BRL. O progresso e a contribuição estimada são recalculados pelos investimentos reais; nenhum dinheiro ou investimento é movimentado."
+		p.Effect = "Cria, altera ou exclui apenas a meta em BRL. O progresso e a contribuição estimada são recalculados pelos investimentos reais; nenhum dinheiro ou investimento é movimentado. Se for a meta ativa, o aporte previsto no saldo projetado muda junto."
 	case "create_recurring_commitment", "update_recurring_commitment", "delete_recurring_commitment":
 		if !deleting {
 			var req recurringCommitmentWriteRequest

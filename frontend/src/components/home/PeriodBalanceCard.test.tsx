@@ -68,6 +68,18 @@ describe("PeriodBalanceCard", () => {
     expect(note).not.toHaveTextContent("Saídas");
   });
 
+  it("says when the active goal's contribution is left out of the planned amounts", () => {
+    mockTotals(nothing);
+    const current = timelineHook.useTimeline({ referenceDate: "2026-10-01", from: "2026-10-01", to: "2026-10-31" });
+    vi.mocked(timelineHook.useTimeline).mockReturnValue({
+      ...current,
+      base: { goal_contribution_unavailable: true },
+    } as unknown as ReturnType<typeof timelineHook.useTimeline>);
+    renderCard();
+
+    expect(screen.getByText(/O aporte da meta ativa ficou fora/)).toBeVisible();
+  });
+
   it("does not call a period with only planned amounts empty", () => {
     mockTotals(nothing, "BRL", { income: "50.00", expense: "20.00", result: "30.00" });
     renderCard();

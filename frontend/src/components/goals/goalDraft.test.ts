@@ -8,6 +8,7 @@ const valid: GoalDraft = {
   metric: "invested_value",
   targetAmount: "100000.00",
   targetDate: calendar("2027-12-31"),
+  contributionDay: 5,
   notes: "  ",
 };
 
@@ -19,6 +20,7 @@ describe("goalWriteFrom", () => {
         metric: "invested_value",
         target_amount: "100000.00",
         target_date: "2027-12-31",
+        contribution_day: 5,
         notes: null,
       },
     });

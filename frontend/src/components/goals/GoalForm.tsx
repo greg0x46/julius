@@ -2,7 +2,7 @@ import { useTranslation } from "../../i18n/context";
 import { DatePicker, Input, Select } from "../ui";
 import { useEffect, useState } from "react";
 
-import { goalMetrics, type Goal, type GoalWrite } from "../../api/contracts";
+import { goalMetrics, lastDayOfMonth, type Goal, type GoalWrite } from "../../api/contracts";
 import { FormDrawer } from "../forms/FormDrawer";
 import { FormField } from "../forms/FormField";
 import { MoneyInput } from "../forms/MoneyInput";
@@ -27,6 +27,10 @@ export function GoalForm({
 }) {
   const { t, language } = useTranslation();
   const metricOptions = goalMetrics.map((metric) => ({ value: metric, label: t("investedValue") }));
+  const dayOptions = Array.from({ length: lastDayOfMonth }, (_, index) => ({
+    value: index + 1,
+    label: index + 1 === lastDayOfMonth ? t("contributionLastDay") : t("contributionDayOption", { day: String(index + 1) }),
+  }));
   const [draft, setDraft] = useState<GoalDraft>(() => draftFromGoal(goal));
   const [error, setError] = useState<string | null>(null);
 
@@ -87,6 +91,14 @@ export function GoalForm({
           style={{ width: "100%" }}
           value={draft.targetDate}
           onChange={(value) => setDraft((current) => ({ ...current, targetDate: value }))}
+        />
+      </FormField>
+      <FormField label={t("contributionDay")} htmlFor="goal-contribution-day" hint={t("contributionDayHint")}>
+        <Select
+          id="goal-contribution-day"
+          value={draft.contributionDay}
+          options={dayOptions}
+          onChange={(contributionDay) => setDraft((current) => ({ ...current, contributionDay }))}
         />
       </FormField>
       <FormField label={t("goalNotes")} htmlFor="goal-notes">

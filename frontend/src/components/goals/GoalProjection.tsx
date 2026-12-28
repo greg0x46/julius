@@ -4,6 +4,7 @@ import { InfoCircleOutlined } from "../ui/icons";
 import type { Goal } from "../../api/contracts";
 import { formatDateOnly } from "../../presentation/dates";
 import { isZeroDecimal } from "../../presentation/decimal";
+import { neededContribution } from "../../presentation/goals";
 import { formatRatioPercent } from "../../presentation/investmentPeriod";
 import { InvestmentHint } from "../investments/InvestmentHint";
 import { Money } from "../shared/Money";
@@ -13,6 +14,7 @@ export function GoalProjection({ goal }: { goal: Goal }) {
   const { t, language } = useTranslation();
   const projection = goal.projection;
   if (projection === null || goal.target_date === null) return null;
+  const needed = neededContribution(projection);
   const { monthly_return: monthlyReturn, average_monthly_contribution: averageContribution } = projection;
 
   const explanation =
@@ -27,14 +29,22 @@ export function GoalProjection({ goal }: { goal: Goal }) {
         <strong>
           {projection.status === "reached" ? (
             t("goalAlreadyReached")
-          ) : isZeroDecimal(projection.required_monthly_contribution) ? (
+          ) : isZeroDecimal(needed) ? (
             t("returnEnough")
           ) : (
-            <Money currencyCode={goal.currency_code} value={projection.required_monthly_contribution} tone="neutral" />
+            <Money currencyCode={goal.currency_code} value={needed} tone="neutral" />
           )}
         </strong>
       </div>
       <dl className="goal-projection-list">
+        {projection.status !== "reached" && (
+          <div>
+            <dt>{t("missingThisMonth")}</dt>
+            <dd>
+              <Money currencyCode={goal.currency_code} value={projection.missing_this_month} tone="neutral" />
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{t("averageContribution")}</dt>
           <dd>

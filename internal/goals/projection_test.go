@@ -24,6 +24,10 @@ func near(t *testing.T, label string, got, want, tolerance string) {
 	}
 }
 
+func wholeMonths(n int) horizon {
+	return horizon{months: n, slots: n, span: decimal.NewFromInt(int64(n))}
+}
+
 func TestMonthsUntilCountsAPartialMonthAsAMonth(t *testing.T) {
 	today := utc(2026, 10, 18)
 	for target, want := range map[time.Time]int{
@@ -68,25 +72,25 @@ func TestProjectSolvesTheContributionThatReachesTheTarget(t *testing.T) {
 	one := d("0.01")
 
 	// Without appreciation the gap is split evenly.
-	flat := project(d("1000"), d("2200"), nil, nil, 12)
+	flat := project(d("1000"), d("2200"), nil, nil, monthSoFar{}, wholeMonths(12))
 	if flat.Status != StatusBehind || flat.ProjectedValue.String() != "1000" || flat.RequiredMonthlyContribution.String() != "100" {
 		t.Fatalf("flat = %+v", flat)
 	}
 
 	// 1000 a month at 1% for 12 months is 12682.50…; starting from zero, that
 	// is the contribution that reaches it.
-	grown := project(decimal.Zero, d("12682.503013196"), &one, nil, 12)
+	grown := project(decimal.Zero, d("12682.503013196"), &one, nil, monthSoFar{}, wholeMonths(12))
 	near(t, "contribution", grown.RequiredMonthlyContribution.String(), "1000", "0.001")
 
 	// Appreciation alone is enough: nothing to contribute.
-	easy := project(d("1000"), d("1100"), &one, nil, 12)
+	easy := project(d("1000"), d("1100"), &one, nil, monthSoFar{}, wholeMonths(12))
 	if easy.Status != StatusOnTrack || !easy.RequiredMonthlyContribution.IsZero() {
 		t.Fatalf("easy = %+v", easy)
 	}
 	near(t, "projected", easy.ProjectedValue.String(), "1126.825", "0.001")
 	near(t, "projected progress", easy.ProjectedProgress.String(), "1.0243", "0.0001")
 
-	done := project(d("1500"), d("1000"), nil, nil, 6)
+	done := project(d("1500"), d("1000"), nil, nil, monthSoFar{}, wholeMonths(6))
 	if done.Status != StatusReached || !done.RequiredMonthlyContribution.IsZero() {
 		t.Fatalf("done = %+v", done)
 	}
@@ -98,14 +102,14 @@ func TestProjectStatusComparesTheAverageContributionWithTheRequired(t *testing.T
 		"99.99": StatusBehind, "100": StatusOnTrack, "150": StatusOnTrack, "0": StatusBehind, "-50": StatusBehind,
 	} {
 		avg := d(average)
-		p := project(d("1000"), d("2200"), nil, &avg, 12)
+		p := project(d("1000"), d("2200"), nil, &avg, monthSoFar{}, wholeMonths(12))
 		if p.Status != want || p.RequiredMonthlyContribution.String() != "100" || !p.AverageMonthlyContribution.Equal(avg) {
 			t.Errorf("average %s: %+v, want %s", average, p, want)
 		}
 	}
 	// Nothing is required when appreciation is enough, whatever the average.
 	one, withdrawing := d("0.01"), d("-50")
-	if p := project(d("1000"), d("1100"), &one, &withdrawing, 12); p.Status != StatusOnTrack {
+	if p := project(d("1000"), d("1100"), &one, &withdrawing, monthSoFar{}, wholeMonths(12)); p.Status != StatusOnTrack {
 		t.Errorf("status = %s, want on_track", p.Status)
 	}
 }
@@ -204,7 +208,7 @@ func TestAverageContributionOfASteadyDepositIsTheDeposit(t *testing.T) {
 func TestProjectWithDepreciationRecoversTheTarget(t *testing.T) {
 	loss := d("-0.01")
 	target := d("1000")
-	p := project(d("900"), target, &loss, nil, 12)
+	p := project(d("900"), target, &loss, nil, monthSoFar{}, wholeMonths(12))
 	if p.Status != StatusBehind || !p.RequiredMonthlyContribution.IsPositive() {
 		t.Fatalf("p = %+v", p)
 	}
@@ -265,9 +269,14 @@ func TestProjectionFollowsTheMeasuredReturn(t *testing.T) {
 	// Contributing the required amount at the measured rate reaches the target.
 	value := goal.CurrentValue
 	for i := 0; i < p.MonthsRemaining; i++ {
-		value = value.Mul(d("1").Add(*p.MonthlyReturn)).Add(p.RequiredMonthlyContribution)
+		amount := p.RequiredMonthlyContribution
+		if i == 0 {
+			amount = p.MissingThisMonth // fixed before October's appreciation
+		}
+		value = value.Mul(d("1").Add(*p.MonthlyReturn)).Add(amount)
 	}
-	near(t, "replayed value", value.String(), "3000", "0.01")
+	// (appreciation accrues by the day; twelve months are 365 of 365.25 days).
+	near(t, "replayed value", value.String(), "3000", "0.5")
 
 	// No date, no projection; a past date has nothing left to project.
 	if g, err := Create(ctx, conn, Input{Name: "Sem data", Metric: MetricInvestedValue, TargetAmount: d("3000")}, time.UTC); err != nil || g.Projection != nil {

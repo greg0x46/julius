@@ -2,6 +2,7 @@ package timeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -10,11 +11,13 @@ import (
 
 	"github.com/greg0x46/julius/internal/dates"
 	"github.com/greg0x46/julius/internal/exchange"
+	"github.com/greg0x46/julius/internal/goals"
 	"github.com/greg0x46/julius/internal/investments"
 	"github.com/greg0x46/julius/internal/money"
 	"github.com/greg0x46/julius/internal/projections"
 	"github.com/greg0x46/julius/internal/reporting"
 	"github.com/greg0x46/julius/internal/transactions"
+	"github.com/greg0x46/julius/internal/valuation"
 )
 
 // Querier is satisfied by both *sql.DB and *sql.Tx — identical in shape to
@@ -387,6 +390,27 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 		})
 	}
 
+	// The active goal has no account or category, so a filtered series omits it.
+	// Its contributions are all still to come, so a past window has none.
+	goalUnavailable := false
+	if !to.Before(reference) && len(params.AccountIDs) == 0 && len(params.CategoryIDs) == 0 && len(params.CardNumbers) == 0 {
+		contributions, err := goals.PlannedContributions(ctx, q, walkFrom, walkTo, reference)
+		if errors.Is(err, valuation.ErrMissingRate) {
+			// A holding without a rate must not take the cash figures down.
+			goalUnavailable = true
+		} else if err != nil {
+			return Series{}, err
+		}
+		for _, c := range contributions {
+			key := "goal:" + c.GoalID + ":" + c.Date.Format("2006-01")
+			entries = append(entries, Entry{
+				Date: c.Date, Description: "Aporte: " + c.GoalName, Amount: c.Amount.Neg(),
+				CategoryName: noCategoryName, Tier: TierProjetado, Source: SourceGoal,
+				SourceRefID: key, EventKey: key,
+			})
+		}
+	}
+
 	walkable := withinWindow(entries, walkFrom, walkTo)
 	sort.SliceStable(walkable, func(i, j int) bool { return walkable[i].Date.Before(walkable[j].Date) })
 	entries = withinWindow(walkable, from, to)
@@ -450,6 +474,8 @@ func BuildSeries(ctx context.Context, q Querier, params BuildParams) (Series, er
 		StartingBalance:  balance,
 		LowestBalance:    lowest,
 		FirstNegative:    firstNegative,
+
+		GoalContributionUnavailable: goalUnavailable,
 	}, nil
 }
 

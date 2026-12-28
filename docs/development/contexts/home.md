@@ -38,8 +38,9 @@ area. Translation coverage remains incomplete; see the [frontend reference](../f
 
 `internal/timeline` — `Series{Points, Entries, StartingBalance, LowestBalance,
 FirstNegative}`, `Entry` with `CertaintyTier`
-(`realizado`/`confirmado`/`projetado`/`hipotetico`). `BuildSeries` merges **2
-sources**: Ledger entries and the unified scenario projection flow
+(`realizado`/`confirmado`/`projetado`/`hipotetico`). `BuildSeries` merges **3
+sources**: Ledger entries, the active goal's contributions
+(`goals.PlannedContributions`) and the unified scenario projection flow
 (`projections.List`) — recurrence is no longer a parallel source but
 `Scenario{Kind: recurring}`. All 4 tiers are still produced:
 
@@ -58,6 +59,12 @@ sources**: Ledger entries and the unified scenario projection flow
   occurrence is suppressed all the same (reconciliation is a fact about the
   occurrence), and the narrow candidate window keeps the effect limited to a
   month boundary.
+- **Projected**, source `meta` — a contribution the active goal still takes
+  ([rules](goals.md#active-goal)). It lowers the projected balance and the daily
+  allowance and counts as a planned expense; the real contribution that replaces it is a
+  transfer when reconciled. A series filtered by account, category or card omits
+  it. When an investment has no exchange rate it is left out and the series says
+  `goal_contribution_unavailable`, instead of taking the cash figures down.
 - **Hypothetical** — a transaction of a standalone scenario, included through
   the active selection or explicit scenario IDs. Standalone scenarios start inactive.
 
@@ -207,7 +214,7 @@ Privacy mode removes the chart and date inspector.
   negative day, and up to 3 labelled hollow dots (1 on a phone) for the biggest
   upcoming events (`presentation/chartEvents.ts`): Confirmado/Projetado entries
   after today — card purchases due the same day summed as one "Fatura",
-  plan installments as "Parcela", recurrences by name — ranked by exact amount,
+  plan installments as "Parcela", the active goal's as "Aporte", recurrences by name — ranked by exact amount,
   one per day, never on the first negative day. Labels have a halo in the surface color and
   sit to the dot's left in the last 40% of the window so they stay inside the
   plot. The chart includes scenarios explicitly activated through Settings →
@@ -222,7 +229,7 @@ Privacy mode removes the chart and date inspector.
   skipped, never read as zero, and without an earlier valued day it says there
   is not enough history. An unvaluable latest day says "Indisponível", never
   zero.
-- `PrimaryGoalCard` — link to `/metas`: the first goal in the Metas page order
+- `PrimaryGoalCard` — link to `/metas`: the active goal or, while none is, the first in the Metas page order
   (open goals first, smallest target first), with progress meter, current/target
   in BRL (goals are never converted) and the server's projection (on pace when the average contribution covers the required one: "No ritmo
   para …" / "Atrás do ritmo … aporte de …"); "mais N metas" when there are

@@ -150,6 +150,8 @@
         "target_amount": "9007199254740993.123456789012345678",
         "target_date": "2026-07-30",
         "notes": "Synthetic note",
+        "is_active": true,
+        "contribution_day": 5,
         "current_value": "0.000000000000000001",
         "progress": "0.25",
         "projection": {
@@ -160,6 +162,7 @@
           "return_partial": false,
           "projected_value": "9007199254740993.123456789012345678",
           "projected_progress": "0.75",
+          "missing_this_month": "0",
           "required_monthly_contribution": "0.000000000000000001",
           "average_monthly_contribution": "0.000000000000000001",
           "average_contribution_partial": false
@@ -175,6 +178,8 @@
         "target_amount": "9007199254740993.123456789012345678",
         "target_date": null,
         "notes": null,
+        "is_active": false,
+        "contribution_day": 31,
         "current_value": "0",
         "progress": "0",
         "projection": null,

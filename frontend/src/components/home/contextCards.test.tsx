@@ -108,6 +108,8 @@ function goal(overrides: Partial<Goal>): Goal {
     target_amount: "100000.00",
     target_date: "2028-08-31",
     notes: null,
+    is_active: false,
+    contribution_day: 31,
     current_value: "62000.00",
     progress: "0.62",
     projection: {
@@ -120,6 +122,7 @@ function goal(overrides: Partial<Goal>): Goal {
       projected_progress: "1.00",
       required_monthly_contribution: "0",
       average_monthly_contribution: "250.5",
+      missing_this_month: "0",
       average_contribution_partial: false,
     },
     currency_code: "BRL",
@@ -170,10 +173,23 @@ describe("PrimaryGoalCard", () => {
     expect(screen.getByRole("link")).toHaveTextContent("Atrás do ritmo para 31/08/2028: aporte de R$ 2.500,50 por mês");
   });
 
+  it("asks for this month's deposit when it is the last one needed", () => {
+    mockGoals({
+      goals: [
+        goal({
+          projection: { ...goal({}).projection!, status: "behind", required_monthly_contribution: "0", missing_this_month: "433.25" },
+        }),
+      ],
+    });
+    wrap(<PrimaryGoalCard />);
+
+    expect(screen.getByRole("link")).toHaveTextContent("aporte de R$ 433,25 neste mês");
+  });
+
   it("picks the first open goal and counts the others", () => {
     mockGoals({
       goals: [
-        goal({ id: "done", name: "Concluída", progress: "1.2", current_value: "120.00", target_amount: "100.00" }),
+        goal({ id: "done", name: "Concluída", progress: "1.2", projection: { ...goal({}).projection!, status: "reached" }, current_value: "120.00", target_amount: "100.00" }),
         goal({ id: "big", name: "Grande", target_amount: "500000.00", progress: "0.1" }),
         goal({ id: "small", name: "Pequena", target_amount: "1000.00", progress: "0.5" }),
       ],
@@ -182,6 +198,19 @@ describe("PrimaryGoalCard", () => {
 
     expect(screen.getByRole("link")).toHaveTextContent("Meta · Pequena");
     expect(screen.getByRole("link")).toHaveTextContent("mais 2 metas");
+  });
+
+  it("shows the active goal over the first open one", () => {
+    mockGoals({
+      goals: [
+        goal({ id: "small", name: "Pequena", target_amount: "1000.00", progress: "0.5" }),
+        goal({ id: "big", name: "Grande", target_amount: "500000.00", progress: "0.1", is_active: true }),
+      ],
+    });
+    wrap(<PrimaryGoalCard />);
+
+    expect(screen.getByRole("link")).toHaveTextContent("Meta · Grande");
+    expect(screen.getByRole("link")).toHaveTextContent("mais 1 meta");
   });
 
   it("caps the meter at 100% but keeps the real percentage for a goal beyond its target", () => {

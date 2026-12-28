@@ -11,6 +11,8 @@ const goal: Goal = {
   target_amount: "100000.00",
   target_date: "2027-12-31",
   notes: null,
+  is_active: false,
+  contribution_day: 31,
   current_value: "45210.5",
   progress: "0.452105",
   projection: null,
@@ -29,6 +31,7 @@ const projection = {
   projected_progress: "1.1",
   required_monthly_contribution: "0",
   average_monthly_contribution: "250.5",
+  missing_this_month: "0",
   average_contribution_partial: false,
 };
 
@@ -38,6 +41,7 @@ const write = {
   target_amount: goal.target_amount,
   target_date: goal.target_date,
   notes: goal.notes,
+  contribution_day: goal.contribution_day,
 };
 
 function respond(status: number, body: unknown, type = "application/json") {
@@ -70,6 +74,7 @@ describe("parseGoal", () => {
         projected_progress: "0.52000123",
         required_monthly_contribution: "3100.5",
         average_monthly_contribution: "250.5",
+        missing_this_month: "0",
         average_contribution_partial: false,
       },
     };
@@ -88,6 +93,7 @@ describe("parseGoal", () => {
     ["a missing projection", { projection: undefined }],
     ["an unknown projection status", { projection: { ...projection, status: "late" } }],
     ["a numeric contribution", { projection: { ...projection, required_monthly_contribution: 100 } }],
+    ["a numeric remainder", { projection: { ...projection, missing_this_month: 100 } }],
     ["an extra projection field", { projection: { ...projection, confidence: "high" } }],
     ["a zero horizon", { projection: { ...projection, months_remaining: 0 } }],
   ])("rejects %s", (_label, change) => {

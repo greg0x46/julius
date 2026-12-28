@@ -65,14 +65,21 @@ type Goal struct {
 	TargetAmount decimal.Decimal
 	TargetDate   *time.Time
 	Notes        *string
+	// IsActive marks the one goal Today shows and the cash projection funds.
+	IsActive bool
+	// ContributionDay is the day of the month its contribution is projected on,
+	// clamped to the month's last day.
+	ContributionDay int
 	// CurrentValue and Progress are computed on read, in BRL. Progress is
 	// CurrentValue / TargetAmount and may exceed 1 once the goal is reached.
 	CurrentValue decimal.Decimal
 	Progress     decimal.Decimal
 	// Projection is set when the goal has a future target date.
 	Projection *Projection
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// ahead is the part of CurrentValue from operations dated after today.
+	ahead     decimal.Decimal
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type Input struct {
@@ -81,17 +88,26 @@ type Input struct {
 	TargetAmount decimal.Decimal
 	TargetDate   *time.Time
 	Notes        *string
+	// ContributionDay is 1 to 31; nil keeps the stored day (LastDayOfMonth on a
+	// new goal).
+	ContributionDay *int
 }
+
+// LastDayOfMonth is the default ContributionDay: every month clamps it.
+const LastDayOfMonth = 31
 
 func (in Input) validate() (string, error) {
 	name := strings.TrimSpace(in.Name)
 	if _, ok := metrics[in.Metric]; !ok || name == "" || !in.TargetAmount.IsPositive() {
 		return "", ErrInvalidInput
 	}
+	if in.ContributionDay != nil && (*in.ContributionDay < 1 || *in.ContributionDay > LastDayOfMonth) {
+		return "", ErrInvalidInput
+	}
 	return name, nil
 }
 
-const columns = `id, name, metric, target_amount, target_date, notes, created_at, updated_at`
+const columns = `id, name, metric, target_amount, target_date, notes, is_active, contribution_day, created_at, updated_at`
 
 func scan(row interface{ Scan(...any) error }) (Goal, error) {
 	var (
@@ -101,6 +117,7 @@ func scan(row interface{ Scan(...any) error }) (Goal, error) {
 		createdAtRaw, updatedAtRaw string
 	)
 	if err := row.Scan(dbtypes.ID(&g.ID), &g.Name, &metric, dbtypes.Decimal(&targetAmount), dbtypes.Date(&targetDate), &notes,
+		&g.IsActive, &g.ContributionDay,
 		dbtypes.Time(&createdAtRaw), dbtypes.Time(&updatedAtRaw)); err != nil {
 		return Goal{}, err
 	}
@@ -150,6 +167,10 @@ var now = time.Now
 // the goals of a request, so they agree with each other. The return the
 // projections compound is measured once too, and only when a goal has a date.
 func withComputed(ctx context.Context, q Querier, list []Goal, loc *time.Location) ([]Goal, error) {
+	return withComputedOn(ctx, q, list, dates.Day(now().In(loc)))
+}
+
+func withComputedOn(ctx context.Context, q Querier, list []Goal, today time.Time) ([]Goal, error) {
 	f, err := readFigures(ctx, q)
 	if err != nil {
 		return nil, err
@@ -161,13 +182,13 @@ func withComputed(ctx context.Context, q Querier, list []Goal, loc *time.Locatio
 	if !needsProjection(list) {
 		return list, nil
 	}
-	today := dates.Day(now().In(loc))
 	est, err := estimateReturn(ctx, q, today)
 	if err != nil {
 		return nil, err
 	}
 	for i := range list {
 		list[i].Projection = projectGoal(list[i], est, today)
+		list[i].ahead = est.ahead
 	}
 	return list, nil
 }
@@ -226,11 +247,15 @@ func Create(ctx context.Context, conn *sql.DB, in Input, loc *time.Location) (Go
 	}
 	defer tx.Rollback()
 	id := uuid.NewString()
+	day := LastDayOfMonth
+	if in.ContributionDay != nil {
+		day = *in.ContributionDay
+	}
 	now := db.FormatTime(time.Now())
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO goals (id, name, metric, target_amount, target_date, notes, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, string(in.Metric), money.CanonicalDecimal(in.TargetAmount), nullableDay(in.TargetDate), nullable(in.Notes), now, now); err != nil {
+		INSERT INTO goals (id, name, metric, target_amount, target_date, notes, contribution_day, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, string(in.Metric), money.CanonicalDecimal(in.TargetAmount), nullableDay(in.TargetDate), nullable(in.Notes), day, now, now); err != nil {
 		return Goal{}, err
 	}
 	goal, err := Get(ctx, tx, id, loc)
@@ -253,14 +278,60 @@ func Update(ctx context.Context, conn *sql.DB, id string, in Input, loc *time.Lo
 		return Goal{}, err
 	}
 	defer tx.Rollback()
+	stored, err := rawGet(ctx, tx, id)
+	if err != nil {
+		return Goal{}, err
+	}
+	day := stored.ContributionDay
+	if in.ContributionDay != nil {
+		day = *in.ContributionDay
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE goals SET name = ?, metric = ?, target_amount = ?, target_date = ?, notes = ?, contribution_day = ?, updated_at = ?
+		WHERE id = ?`,
+		name, string(in.Metric), money.CanonicalDecimal(in.TargetAmount), nullableDay(in.TargetDate), nullable(in.Notes), day,
+		db.FormatTime(time.Now()), id); err != nil {
+		return Goal{}, err
+	}
+	goal, err := Get(ctx, tx, id, loc)
+	if err != nil {
+		return Goal{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Goal{}, err
+	}
+	return goal, nil
+}
+
+// SetActive makes the goal the active one, replacing any other, or leaves none
+// active when it is turned off. On Postgres a concurrent activation can commit
+// first and trip uq_goals_one_active; the retry then replaces it.
+func SetActive(ctx context.Context, conn *sql.DB, id string, active bool, loc *time.Location) (Goal, error) {
+	const attempts = 5
+	for i := 1; ; i++ {
+		goal, err := setActive(ctx, conn, id, active, loc)
+		if i == attempts || !db.IsUniqueViolation(err) {
+			return goal, err
+		}
+	}
+}
+
+func setActive(ctx context.Context, conn *sql.DB, id string, active bool, loc *time.Location) (Goal, error) {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return Goal{}, err
+	}
+	defer tx.Rollback()
 	if _, err := rawGet(ctx, tx, id); err != nil {
 		return Goal{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE goals SET name = ?, metric = ?, target_amount = ?, target_date = ?, notes = ?, updated_at = ?
-		WHERE id = ?`,
-		name, string(in.Metric), money.CanonicalDecimal(in.TargetAmount), nullableDay(in.TargetDate), nullable(in.Notes),
-		db.FormatTime(time.Now()), id); err != nil {
+	now := db.FormatTime(time.Now())
+	if active {
+		if _, err := tx.ExecContext(ctx, `UPDATE goals SET is_active = ?, updated_at = ? WHERE is_active = ? AND id <> ?`, false, now, true, id); err != nil {
+			return Goal{}, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE goals SET is_active = ?, updated_at = ? WHERE id = ?`, active, now, id); err != nil {
 		return Goal{}, err
 	}
 	goal, err := Get(ctx, tx, id, loc)
