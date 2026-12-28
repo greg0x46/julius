@@ -154,6 +154,11 @@ function PositionBadges({ position }: { position: InvestmentPeriodPosition }) {
           <StatusTag tone="info">{t("partialStart")}</StatusTag>
         </InvestmentHint>
       )}
+      {reason === null && position.estimated && (
+        <InvestmentHint label={`${t("estimatedValue")}: ${t("estimatedValueHint")}`} content={t("estimatedValueHint")}>
+          <StatusTag tone="info">{t("estimatedValue")}</StatusTag>
+        </InvestmentHint>
+      )}
       {reason === null && !position.history_complete && (
         <InvestmentHint
           label={t("incompleteHistoryLabel")}

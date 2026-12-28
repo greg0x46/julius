@@ -50,9 +50,9 @@ func TestNetContributionsArePartialWithoutMovements(t *testing.T) {
 	}
 }
 
-// A holding without a price, sold inside the period, is left out of the
-// portfolio, but the sale still offsets the purchase it paid for.
-func TestNetContributionsCountPositionsThePeriodOmits(t *testing.T) {
+// A holding without a price, sold inside the period, has no known result, but
+// the sale still offsets the purchase it paid for.
+func TestNetContributionsCountPositionsThePeriodCannotMeasure(t *testing.T) {
 	f := newLedgerFixture(t)
 	old, bought := f.addPosition(f.custodyID, "Old"), f.addPosition(f.custodyID, "New")
 	f.deposit("1000", day(1))
@@ -60,8 +60,9 @@ func TestNetContributionsCountPositionsThePeriodOmits(t *testing.T) {
 	f.sell(old, day(10), "1000", "10")
 	f.buy(bought, day(10), "1000", "10")
 
-	if _, listed := positionsOf(f.portfolio(period(dayRef(3), day(20))))["Old"]; listed {
-		t.Fatal("the unpriced closed holding should be omitted")
+	unmeasured := positionsOf(f.portfolio(period(dayRef(3), day(20))))["Old"]
+	if unmeasured.UnavailableReason != investments.YieldReasonNoPrice || !unmeasured.ClosedAsOfTo {
+		t.Fatalf("the unpriced closed holding should be reported as unavailable: %+v", unmeasured)
 	}
 	got := f.netContributions(dayRef(3), day(20), day(2))
 	sameDecimal(t, "net", got.Net, "0")

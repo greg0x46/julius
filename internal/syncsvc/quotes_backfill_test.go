@@ -90,8 +90,8 @@ func TestBackfillAssetQuotesRebuildsTheSeriesFromStoredPayloadsOnce(t *testing.T
 	}
 	from := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	result, err := investments.PositionYield(ctx, conn, "fi-lca", &from, time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC))
-	if err != nil || result.Value.String() != "2.31" {
-		t.Fatalf("September yield = %v, %v; want 2.31", result.Value, err)
+	if err != nil || result.Value.String() != "2.22" {
+		t.Fatalf("September yield = %v, %v; want 2.22", result.Value, err)
 	}
 
 	again, err := syncsvc.BackfillAssetQuotes(ctx, conn)

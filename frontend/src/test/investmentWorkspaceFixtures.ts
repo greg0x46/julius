@@ -185,6 +185,8 @@ const emptyPeriodPosition: InvestmentPeriodPosition = {
   opening_on: "2025-08-31",
   partial_start: false,
   history_complete: true,
+  estimated: false,
+  end_estimated: false,
   start_value: "0",
   end_value: "0",
   contributions: "0",

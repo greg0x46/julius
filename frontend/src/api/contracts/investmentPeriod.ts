@@ -99,6 +99,10 @@ export interface InvestmentPeriodPosition {
   opening_on: string | null;
   partial_start: boolean;
   history_complete: boolean;
+  /** The opening or closing value uses a price interpolated between two known ones. */
+  estimated: boolean;
+  /** The closing value does. */
+  end_estimated: boolean;
   start_value: string | null;
   end_value: string | null;
   contributions: string | null;
@@ -198,6 +202,8 @@ const positionKeys = [
   "opening_on",
   "partial_start",
   "history_complete",
+  "estimated",
+  "end_estimated",
   "start_value",
   "end_value",
   "contributions",
@@ -359,6 +365,8 @@ function parsePosition(value: unknown): InvestmentPeriodPosition {
     opening_on: nullableDay(item.opening_on),
     partial_start: boolean(item.partial_start),
     history_complete: boolean(item.history_complete),
+    estimated: boolean(item.estimated),
+    end_estimated: boolean(item.end_estimated),
     start_value: nullableDecimal(item.start_value),
     end_value: nullableDecimal(item.end_value),
     contributions: nullableDecimal(item.contributions),

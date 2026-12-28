@@ -76,7 +76,9 @@ Existing prices remain. The optional brapi token is saved in the advanced quote
 settings; without it only a restricted ticker set is available. The server
 operator can change provider priority with `JULIUS_QUOTES_PROVIDERS`.
 
-History fills missing ranges from the first manual holding date through yesterday.
+History fills missing ranges from the first manual holding date, or the first
+synced purchase or sale, through yesterday. It covers holdings already sold, once
+automatic quotes are enabled on the asset.
 Non-trading days do not require a new quote. Yahoo has no configured period cap;
 brapi coverage depends on token/plan, and public CoinGecko history reaches back
 at most 365 days. Provider coverage is not a guarantee that every asset/date has
@@ -105,7 +107,8 @@ The summary and rows share that period; future end dates stop at today. Expand
   only change visible rows. Enable **Show closed** to inspect their results.
 - Missing history, balances or FX produce unavailable figures, not zero returns.
   A partial portfolio total covers only measurable positions. A late priced
-  start is disclosed. Institution-reported profit is a comparison figure;
+  start is disclosed. Synced fixed income without a price on a date is valued
+  between its known prices and marked **Estimated**. Institution-reported profit is a comparison figure;
   provisioned taxes are informational and not deducted from the period return.
 
 Foreign synced positions retain native amounts. Period figures use one FX rate

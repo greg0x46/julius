@@ -205,18 +205,46 @@ export function Allocation({ data, open }: Omit<Props, "operations">) {
   );
 }
 
-/** Names of the positions a snapshot could not value, repeated names once with their count. */
-function unvaluedAssets(sample: InvestmentPeriod): string[] {
+const positionsOf = (data: InvestmentPeriod) => data.groups.flatMap((group) => group.positions);
+
+/** Names of positions, repeated names once with their count. */
+function assetNames(positions: InvestmentPeriodPosition[]): string[] {
   const counts = new Map<string, number>();
-  for (const { name, unavailable_reason } of sample.groups.flatMap((group) => group.positions)) {
-    if (unavailable_reason !== null) counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
+  for (const { name } of positions) counts.set(name, (counts.get(name) ?? 0) + 1);
   return [...counts].map(([name, count]) => (count > 1 ? `${name} (${count}×)` : name));
+}
+
+/** Sold with an unknown result: worth zero, and left out of the yield of every date since. */
+const isResultUnknown = (position: InvestmentPeriodPosition) =>
+  position.closed_as_of_to &&
+  position.unavailable_reason !== null &&
+  position.unavailable_reason !== "cambio_indisponivel";
+
+type Metric = "yield" | "end_value";
+
+/** Without the metric other dates have. Sold, its balance is zero at any rate, but its yield needs that date's. */
+const isUnvalued = (position: InvestmentPeriodPosition, metric: Metric) =>
+  position.unavailable_reason !== null &&
+  (metric === "end_value" ? !position.closed_as_of_to : !isResultUnknown(position));
+
+/** A snapshot missing a figure other dates have, so its sums do not compare with theirs. */
+const incomparable = (data: InvestmentPeriod, metric: Metric) =>
+  data.totals.partial && positionsOf(data).some((p) => isUnvalued(p, metric));
+
+/** Positions first valued after the period opened, with that day; repeated ones once with their count. */
+function lateStarts(data: InvestmentPeriod) {
+  const starts = new Map<string, { name: string; date: string; count: number }>();
+  for (const { name, partial_start, opening_on } of positionsOf(data)) {
+    if (!partial_start || opening_on === null) continue;
+    const key = `${opening_on} ${name}`;
+    starts.set(key, { name, date: opening_on, count: (starts.get(key)?.count ?? 0) + 1 });
+  }
+  return [...starts].map(([key, start]) => ({ key, ...start }));
 }
 
 function Trend({ data }: { data: InvestmentPeriod }) {
   const { t, language, hidden } = useTranslation();
-  const [metric, setMetric] = useState<"yield" | "end_value">("yield");
+  const [metric, setMetric] = useState<Metric>("yield");
   const start = data.from && calendar(data.from);
   const days = start ? calendar(data.to).diff(start, "day") : 0;
   const count = Math.min(8, Math.max(days, 0));
@@ -231,22 +259,30 @@ function Trend({ data }: { data: InvestmentPeriod }) {
       return {
         queryKey: queryKeys.investmentPeriodFor(params),
         queryFn: ({ signal }: { signal: AbortSignal }) => getInvestmentPeriod(params, signal),
-        enabled: !hidden && !partial(data),
+        enabled: !hidden && !incomparable(data, metric),
         retry: false,
       };
     }),
   });
   const values = samples.map(({ data: sample }, i) =>
-    sample && sample.to === dates[i] && sample.currency_code === data.currency_code && !partial(sample)
+    sample && sample.to === dates[i] && sample.currency_code === data.currency_code && !incomparable(sample, metric)
       ? sample.totals[metric]
       : null,
   );
   /** Why a date has no point; null when it has one. */
   const missing = samples.map(({ data: sample }, i) => {
     if (values[i] !== null) return null;
-    const assets = sample ? unvaluedAssets(sample) : [];
+    const assets = sample ? assetNames(positionsOf(sample).filter((p) => isUnvalued(p, metric))) : [];
     return assets.length > 0 ? t("noValueFor", { assets: assets.join(", ") }) : t("sampleUnavailable");
   });
+  // One entry per position, whichever dates it was estimated on.
+  const plotted = [data, ...samples.flatMap(({ data: sample }, i) => (sample && values[i] !== null ? [sample] : []))];
+  const estimated = assetNames([
+    ...new Map(plotted.flatMap(positionsOf).filter((p) => (metric === "yield" ? p.estimated : p.end_estimated)).map((p) => [p.id, p])).values(),
+  ]);
+  const unknown = positionsOf(data).filter(isResultUnknown);
+  const unpriced = assetNames(unknown.filter((p) => p.unavailable_reason === "saldo_indisponivel"));
+  const unrecorded = assetNames(unknown.filter((p) => p.unavailable_reason !== "saldo_indisponivel"));
   dates.push(data.to);
   values.push(data.totals[metric]);
   const known = values.flatMap((value, i) => (value === null ? [] : [i]));
@@ -265,7 +301,7 @@ function Trend({ data }: { data: InvestmentPeriod }) {
       />
       {hidden ? (
         "••••"
-      ) : partial(data) ? (
+      ) : incomparable(data, metric) ? (
         <p>{t("partialView")}</p>
       ) : samples.some((sample) => sample.isPending) ? (
         <Skeleton active />
@@ -276,6 +312,20 @@ function Trend({ data }: { data: InvestmentPeriod }) {
           ) : (
             !samples.some((sample) => sample.isError) && <p>{t("seriesGap")}</p>
           )}
+          {metric === "yield" &&
+            lateStarts(data).map(({ key, name, date, count: repeated }) => (
+              <p key={key}>
+                {t("lateStart", {
+                  asset: repeated > 1 ? `${name} (${repeated}×)` : name,
+                  date: formatDateOnly(date, language),
+                })}
+              </p>
+            ))}
+          {metric === "yield" && unpriced.length > 0 && <p>{t("resultUnpriced", { assets: unpriced.join(", ") })}</p>}
+          {metric === "yield" && unrecorded.length > 0 && (
+            <p>{t("resultUnrecorded", { assets: unrecorded.join(", ") })}</p>
+          )}
+          {estimated.length > 0 && <p>{t("estimatedSeries", { assets: estimated.join(", ") })}</p>}
           {count > 0 && (
             <LinePlot
               dates={dates}

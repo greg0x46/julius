@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.24.8 — 2026-12-28
+
+### Fixes
+
+- **investments:** Show the performance chart when a price is missing ([#268](https://github.com/greg0x46/julius/pull/268))
+
 ## v0.24.7 — 2026-12-27
 
 ### Fixes
