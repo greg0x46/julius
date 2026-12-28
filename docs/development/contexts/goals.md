@@ -181,7 +181,7 @@ open goals first and reached ones last, each group by ascending target amount.
 A card shows icon, name, metric and "···" menu; progress ring, current value, target and a status tag; target date with
 months left, or "Sem data-alvo definida". A dashed "Adicionar nova meta"
 tile ends the grid; create/edit/delete and make active/deactivate from the menu. The
-active goal has an "Ativa" tag and a line saying when its contribution is projected. All HTTP goes through `src/api`; the page shows the
+active goal has an "Ativa" tag and a short line saying when its contribution is projected, explained behind an info icon. All HTTP goes through `src/api`; the page shows the
 backend `current_value`, `progress` and `projection` as-is. A dated goal shows
 the monthly contribution needed ("Nenhum" when appreciation alone is enough)
 plus the average monthly contribution, the average monthly return and the projected value (and percent of the

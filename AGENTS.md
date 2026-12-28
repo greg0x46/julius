@@ -133,6 +133,10 @@ Because a push to `main` is released and then runs on existing databases:
 `fetch` directly. Money is formatted/computed on decimal strings in
 `src/presentation/money.ts`. UI copy is Brazilian Portuguese; code, comments
 and docs are English. Tests are colocated `*.test.ts(x)`.
+- Keep explanatory text off the screen: show a short label or value and, only
+  when it needs explaining, put the explanation behind an info icon that opens on
+  hover, tap and keyboard (`InvestmentHint` + `InfoCircleOutlined`). Errors and
+  warnings that need action stay visible, in one short sentence.
 
 **Tests**: Go `testing`, colocated `_test.go`. Use synthetic data only — never
 real statements, balances, or Pluggy payloads.

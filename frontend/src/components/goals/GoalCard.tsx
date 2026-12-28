@@ -6,6 +6,8 @@ import { formatDateOnly } from "../../presentation/dates";
 import { zonedToday } from "../../presentation/timezone";
 import { useTimezone } from "../../hooks/useTimezone";
 import { goalMonthsLabel, goalPercent, goalReached } from "../../presentation/goals";
+import { InvestmentHint } from "../investments/InvestmentHint";
+import { InfoCircleOutlined } from "../ui/icons";
 import { GoalIcon, TargetDateIcon } from "./GoalIcons";
 import { GoalProgressRing, type GoalProgressTone } from "./GoalProgressRing";
 import { GoalProjection } from "./GoalProjection";
@@ -41,6 +43,15 @@ export function GoalCard({
   const reached = goalReached(goal);
   const behind = !reached && goal.projection?.status === "behind";
   const tone: GoalProgressTone = reached ? "success" : behind ? "warning" : "accent";
+
+  const dueToday = goal.target_date === today;
+  const plan =
+    goal.projection === null
+      ? t(dueToday ? "activeGoalDueToday" : "activeGoalWithoutDate")
+      : goal.contribution_day === lastDayOfMonth
+        ? t("activeGoalLastDay")
+        : t("activeGoalDay", { day: String(goal.contribution_day) });
+  const planHint = t(goal.projection !== null ? "activeGoalHint" : dueToday ? "activeGoalDueTodayHint" : "activeGoalWithoutDateHint");
 
   return (
     <section
@@ -109,11 +120,10 @@ export function GoalCard({
         <GoalProjection goal={goal} />
         {goal.is_active && !reached && (
           <p className="goal-note">
-            {goal.projection === null
-              ? t(goal.target_date === today ? "activeGoalDueToday" : "activeGoalWithoutDate")
-              : goal.contribution_day === lastDayOfMonth
-                ? t("activeGoalLastDay")
-                : t("activeGoalDay", { day: String(goal.contribution_day) })}
+            {plan}
+            <InvestmentHint label={`${plan}: ${planHint}`} content={planHint}>
+              <InfoCircleOutlined className="goal-projection-info" />
+            </InvestmentHint>
           </p>
         )}
         {goal.notes !== null && <p className="goal-note">{goal.notes}</p>}

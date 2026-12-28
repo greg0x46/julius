@@ -241,7 +241,7 @@ describe("GoalsPage", () => {
 
     expect(goalsApi.setGoalActive).toHaveBeenCalledWith(goal().id, true);
     expect(await screen.findByText("Ativa")).toBeVisible();
-    expect(screen.getByText("Sem uma data-alvo futura, nenhum aporte entra no saldo projetado.")).toBeVisible();
+    expect(screen.getByText("Nenhum aporte previsto")).toBeVisible();
   });
 
   it("asks for this month's deposit when it is the last one needed", async () => {
@@ -262,7 +262,23 @@ describe("GoalsPage", () => {
   it("says what is missing is due when the target date is today", async () => {
     vi.mocked(goalsApi.listGoals).mockResolvedValue([goal({ is_active: true, target_date: zonedToday("America/Sao_Paulo") })]);
     renderPage();
-    expect(await screen.findByText(/A data-alvo é hoje/)).toBeVisible();
+    expect(await screen.findByText("Falta aportar hoje")).toBeVisible();
+  });
+
+  it("keeps the explanation of the planned contribution behind an icon", async () => {
+    vi.mocked(goalsApi.listGoals).mockResolvedValue([goal({
+      is_active: true, contribution_day: 10, target_date: "2099-12-31",
+      projection: {
+        status: "behind", months_remaining: 3, monthly_return: null, return_from: null, return_partial: false,
+        projected_value: "45210.50", projected_progress: "0.45", missing_this_month: "433.25",
+        required_monthly_contribution: "500", average_monthly_contribution: null, average_contribution_partial: false,
+      },
+    })]);
+    renderPage();
+    expect(await screen.findByText("Aporte todo dia 10")).toBeVisible();
+    expect(screen.queryByText(/já descontado o que você aportou/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^Aporte todo dia 10: / }));
+    expect(await screen.findByText(/já descontado o que você aportou/)).toBeVisible();
   });
 
   it("creates a goal from the form and refreshes the list", async () => {
