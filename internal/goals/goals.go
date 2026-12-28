@@ -327,6 +327,11 @@ func setActive(ctx context.Context, conn *sql.DB, id string, active bool, loc *t
 	}
 	now := db.FormatTime(time.Now())
 	if active {
+		// Activations queue on one same row, or two of them would lock each
+		// other's goals in opposite orders and deadlock on Postgres.
+		if _, err := tx.ExecContext(ctx, `UPDATE goals SET is_active = is_active WHERE id = (SELECT id FROM goals ORDER BY id LIMIT 1)`); err != nil {
+			return Goal{}, err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE goals SET is_active = ?, updated_at = ? WHERE is_active = ? AND id <> ?`, false, now, true, id); err != nil {
 			return Goal{}, err
 		}

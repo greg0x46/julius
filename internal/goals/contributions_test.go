@@ -273,7 +273,7 @@ func TestConcurrentActivationsLeaveOneActiveGoal(t *testing.T) {
 				}
 				ids = append(ids, g.ID)
 			}
-			for range 10 {
+			for range 40 {
 				errs := make(chan error, len(ids))
 				for _, id := range ids {
 					go func() { _, err := SetActive(ctx, conn, id, true, time.UTC); errs <- err }()
