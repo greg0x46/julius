@@ -168,8 +168,8 @@ func TestAssetHeldFromCountsTheMovementsOfSyncedHoldings(t *testing.T) {
 
 	f.addMovement(id, "outflow", "3", "", day(2)) // a dividend moves no units
 	f.addMovement(id, "outflow", "100", "10", day(9))
-	if got, err := investments.AssetHeldFrom(f.ctx, f.conn, asset.ID); err != nil || got == nil || !got.Equal(day(9)) {
-		t.Fatalf("AssetHeldFrom = %v, %v; want the sale, day 9", got, err)
+	if got, err := investments.AssetHeldFrom(f.ctx, f.conn, asset.ID); err != nil || got == nil || !got.Equal(day(9).AddDate(-1, 0, 0)) {
+		t.Fatalf("AssetHeldFrom = %v, %v; want a year before the sale of day 9", got, err)
 	}
 	f.addMovement(id, "inflow", "80", "8", day(4))
 	if got, err := investments.AssetHeldFrom(f.ctx, f.conn, asset.ID); err != nil || got == nil || !got.Equal(day(4)) {

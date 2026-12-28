@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -110,6 +111,8 @@ type PortfolioPosition struct {
 	HistoryComplete bool
 	// Estimated: the opening or closing value uses an interpolated price.
 	Estimated bool
+	// EndEstimated: the closing value does.
+	EndEstimated bool
 
 	StartValue    decimal.Decimal
 	EndValue      decimal.Decimal
@@ -559,20 +562,26 @@ func (l *portfolioLoader) position(ctx context.Context, valued *valuation.Valuat
 			flows = append(flows, event)
 		}
 	}
-	if period.StartValue.IsZero() && period.EndValue.IsZero() && len(flows) == 0 {
-		if period.Partial {
+	if period.StartValue.IsZero() && period.EndValue.IsZero() {
+		rebought := slices.ContainsFunc(flows, func(event flowEvent) bool { return event.quantity.IsPositive() })
+		if period.Partial && !rebought {
 			// It was held when the period opened and sold before any price:
-			// its result is unknown, which is not the same as nothing.
+			// its result is unknown, which is not the same as nothing, nor as
+			// the proventos paid after the sale. Units bought again are
+			// measured from the sale on.
 			result.UnavailableReason = YieldReasonNoPrice
 			result.ClosedAsOfTo = quantity != nil && !quantity.IsPositive()
 			result.ProvisionedTaxes = nil
 			result.Invested = convertOrNil(ctx, valued, invested, result.CurrencyCode)
 			return result, true, nil
 		}
-		return result, false, nil
+		if len(flows) == 0 {
+			return result, false, nil
+		}
 	}
 
 	result.OpeningOn, result.PartialStart, result.Estimated = period.From, period.Partial, period.Estimated
+	result.EndEstimated = period.EndEstimated
 	native := &PortfolioNative{StartValue: period.StartValue, EndValue: period.EndValue}
 	for _, event := range flows {
 		if event.cash.IsPositive() {

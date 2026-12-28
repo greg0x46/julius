@@ -46,6 +46,8 @@ type investmentPeriodPositionDTO struct {
 	// Estimated: the opening or closing value uses a price interpolated between
 	// two known ones.
 	Estimated bool `json:"estimated"`
+	// EndEstimated: the closing value does.
+	EndEstimated bool `json:"end_estimated"`
 
 	StartValue    *string `json:"start_value"`
 	EndValue      *string `json:"end_value"`
@@ -295,6 +297,7 @@ func investmentPeriodPositionToDTO(p investments.PortfolioPosition, scale func(d
 	}
 	opening := investments.Day(p.OpeningOn).Format(investmentDateLayout)
 	dto.OpeningOn, dto.PartialStart, dto.Estimated = &opening, p.PartialStart, p.Estimated
+	dto.EndEstimated = p.EndEstimated
 	dto.StartValue, dto.EndValue = text(&p.StartValue), text(&p.EndValue)
 	dto.Contributions, dto.Withdrawals = text(&p.Contributions), text(&p.Withdrawals)
 	dto.Yield, dto.CapitalBase = text(&p.Yield), text(&p.CapitalBase)

@@ -2,6 +2,7 @@ package investments_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,8 +127,9 @@ func TestPositionYieldOfFixedIncomeWithoutMovementsStartsFromItsPurchasePrice(t 
 
 	from := calendarDay("2026-09-01")
 	period := f.yield(id, &from, "2026-09-28")
-	if period.Value.String() != "2.31" || period.Partial {
-		t.Fatalf("September = %s (partial %v), want 2.31 from 256.29 to 258.60", period.Value, period.Partial)
+	// 256.38 on 09-01: one of the 27 days between the two quotes has accrued.
+	if period.Value.String() != "2.22" || period.Partial || !period.Estimated {
+		t.Fatalf("September = %+v, want 2.22 from an estimated 256.38 to 258.60", period)
 	}
 }
 
@@ -174,7 +176,7 @@ func TestPositionYieldEstimatesFixedIncomeBetweenKnownPrices(t *testing.T) {
 	}
 
 	// Known prices stay as they are, and nothing is estimated past the last one.
-	observed := calendarDay("2026-09-01")
+	observed := calendarDay("2026-08-31")
 	if got := f.yield(id, &observed, "2026-09-28"); got.Estimated {
 		t.Fatalf("got %+v, want observed prices", got)
 	}
@@ -182,6 +184,48 @@ func TestPositionYieldEstimatesFixedIncomeBetweenKnownPrices(t *testing.T) {
 	var reason *investments.YieldUnavailableError
 	if !errors.As(err, &reason) || reason.Reason != investments.YieldReasonNoPrice {
 		t.Fatalf("err = %v, want no price after the last quote", err)
+	}
+}
+
+// A gap longer than a quote may bridge accrues from its first day: keeping the
+// quote for its ten days would put all of them on the eleventh.
+func TestDailyYieldAccruesEvenlyAcrossALongGap(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := lca()
+	id := f.addHolding(holding)
+	f.recordQuote(holding, "2026-08-01T12:00:00Z", "200")
+	f.recordQuote(holding, "2026-08-21T12:00:00Z", "220")
+
+	days, err := investments.DailyYield(f.ctx, f.conn, id, calendarDay("2026-08-01"), calendarDay("2026-08-21"))
+	if err != nil || len(days) != 20 {
+		t.Fatalf("DailyYield = %v, %v; want 20 days", days, err)
+	}
+	for _, d := range days {
+		if d.Value.String() != "1" || !d.Estimated {
+			t.Fatalf("%s = %s (estimated %v), want 1, estimated", d.Day.Format(investments.DateLayout), d.Value, d.Estimated)
+		}
+	}
+}
+
+// First synced after a partial redemption, by an institution that keeps the
+// full principal, the derived issue price is 2.00. The purchase says 1.00.
+func TestPositionYieldEstimatesFromTheRecordedPurchaseNotTheDerivedPrice(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := lca()
+	holding.Quantity = decRef("100")
+	id := f.addHolding(holding)
+	f.addMovement(id, "inflow", "200", "200", calendarDay("2024-09-06"))
+	f.addMovement(id, "outflow", "110", "100", calendarDay("2025-09-06"))
+	f.recordQuote(holding, "2026-08-31T12:00:00Z", "128")
+
+	from := calendarDay("2024-09-06")
+	got := f.yield(id, &from, "2026-08-31")
+	if got.StartValue.String() != "200" || got.Value.String() != "38" {
+		t.Fatalf("got %+v, want 38 from the 200 paid", got)
+	}
+	middle := calendarDay("2025-01-01")
+	if got := f.yield(id, &middle, "2026-08-31"); !got.Estimated || !got.Value.IsPositive() {
+		t.Fatalf("got %+v, want a gain from an estimated start", got)
 	}
 }
 
@@ -359,5 +403,109 @@ func TestPositionYieldOfAManualHoldingFollowsItsValuations(t *testing.T) {
 	if !period.Partial || !period.From.Equal(day(10)) || !period.Value.IsZero() {
 		t.Fatalf("got %s from %s (partial %v), want 0 from the valuation day, partial",
 			period.Value, period.From.Format(investments.DateLayout), period.Partial)
+	}
+}
+
+// A top-up says nothing about the price of a purchase the provider never sent:
+// the issue quote stays, so wealth before the top-up stays known.
+func TestATopUpDoesNotReplaceTheIssuePriceOfAnUnsentPurchase(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := lca()
+	holding.Quantity, holding.Amount, holding.AmountOriginal = decRef("160"), decRef("204.8"), decRef("160")
+	id := f.addHolding(holding)
+	f.exec(`UPDATE financial_investments SET balance = '204.8' WHERE id = ?`, id)
+	f.addMovement(id, "inflow", "12", "10", calendarDay("2026-03-01"))
+	f.addMovement(id, "outflow", "62", "50", calendarDay("2026-05-01"))
+	f.recordQuote(holding, "2026-08-31T12:00:00Z", "204.8")
+
+	values, err := investments.ValuesOn(f.ctx, f.conn, []time.Time{calendarDay("2025-12-31")})
+	if err != nil || !values[0].Complete || values[0].Balances.Get("BRL").String() != "200" {
+		t.Fatalf("values = %+v, %v; want a complete 200", values, err)
+	}
+}
+
+// Redemptions without the purchase leave the issue price unverifiable (2.00
+// here, for a title bought at 1.00), so no estimate starts from it.
+func TestPositionYieldDoesNotEstimateFromAnUnverifiableIssuePrice(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := lca()
+	holding.Quantity = decRef("100")
+	id := f.addHolding(holding)
+	f.addMovement(id, "outflow", "110", "100", calendarDay("2025-09-06"))
+	f.recordQuote(holding, "2026-08-31T12:00:00Z", "128")
+
+	from := calendarDay("2025-01-01")
+	got := f.yield(id, &from, "2026-08-31")
+	if !got.Partial || !got.From.Equal(calendarDay("2025-09-06")) || got.Value.String() != "18" {
+		t.Fatalf("got %+v, want 18 from the redemption's price", got)
+	}
+
+	// Another holding of the same title is priced by its own principal.
+	twin := lca()
+	twin.ExternalID, twin.Quantity, twin.AmountOriginal = "lca-2", decRef("50"), decRef("50")
+	twinID := f.addHolding(twin)
+	if got := f.yield(twinID, &from, "2026-08-31"); !got.Estimated || !got.Value.IsPositive() || !got.StartValue.LessThan(dec("64")) {
+		t.Fatalf("twin = %+v, want a gain from an estimate over its own purchase", got)
+	}
+}
+
+// Within the days a price bridges nothing is estimated, whether the next known
+// price is a quote or a movement, and a recent quote outranks a redemption.
+func TestDailyYieldDoesNotEstimateAShortGapBeforeARedemption(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := lca()
+	holding.Quantity = decRef("100")
+	id := f.addHolding(holding)
+	f.addMovement(id, "inflow", "200", "200", calendarDay("2024-09-06"))
+	f.addMovement(id, "outflow", "130", "100", calendarDay("2026-09-28"))
+	f.recordQuote(holding, "2026-09-25T12:00:00Z", "128.2")
+
+	days, err := investments.DailyYield(f.ctx, f.conn, id, calendarDay("2026-09-25"), calendarDay("2026-09-30"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range days {
+		got = append(got, d.Value.String())
+	}
+	if want := []string{"0", "0", "1.8", "0", "0"}; !slices.Equal(got, want) {
+		t.Fatalf("daily yields = %v, want %v", got, want)
+	}
+}
+
+// What a redemption paid may be net of taxes. It must not reprice the units
+// still held next to a recent quote, nor bend the line between two quotes.
+func TestARedemptionDoesNotRepriceATitleThatHasQuotes(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := lca()
+	holding.Quantity = decRef("100")
+	id := f.addHolding(holding)
+	f.addMovement(id, "inflow", "200", "200", calendarDay("2024-09-06"))
+	f.addMovement(id, "outflow", "110", "100", calendarDay("2026-08-11")) // 1.10 net, 1.21 gross
+	f.recordQuote(holding, "2026-08-01T12:00:00Z", "120")
+	from := calendarDay("2026-08-01")
+	if got := f.yield(id, &from, "2026-08-11"); got.EndValue.String() != "120" || got.Estimated {
+		t.Fatalf("next to a quote = %+v, want the units left at 1.20", got)
+	}
+	f.recordQuote(holding, "2026-08-21T12:00:00Z", "122")
+	if got := f.yield(id, &from, "2026-08-11"); got.EndValue.String() != "121" || !got.Estimated {
+		t.Fatalf("between quotes = %+v, want 1.21 on the line between them", got)
+	}
+}
+
+// 100 of the 200 units bought are gone and no redemption was sent: the derived
+// price (2.00) is wrong, and the purchase's own (1.00) is used.
+func TestPositionYieldUsesThePurchaseWhenARedemptionWasNotSent(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := lca()
+	holding.Quantity = decRef("100")
+	id := f.addHolding(holding)
+	f.addMovement(id, "inflow", "200", "200", calendarDay("2024-09-06"))
+	f.recordQuote(holding, "2026-08-31T12:00:00Z", "128")
+
+	from := calendarDay("2025-01-01")
+	got := f.yield(id, &from, "2025-12-31")
+	if !got.Estimated || !got.Value.IsPositive() || !got.EndValue.LessThan(dec("128")) {
+		t.Fatalf("got %+v, want a gain between 1.00 and 1.28", got)
 	}
 }

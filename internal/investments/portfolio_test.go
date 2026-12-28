@@ -697,3 +697,40 @@ func TestPortfolioKeepsAForeignPositionClosedWithoutARate(t *testing.T) {
 		t.Fatalf("reason %q, closed %v; want a closed position without a rate", position.UnavailableReason, position.ClosedAsOfTo)
 	}
 }
+
+// A provento paid after the sale does not make the result of a holding sold
+// before any price known.
+func TestPortfolioDoesNotReportALaterProventoAsTheResultOfAnUnpricedSale(t *testing.T) {
+	f := newLedgerFixture(t)
+	sold := equity("0")
+	id := f.addHolding(sold)
+	f.addMovement(id, "inflow", "800", "10", day(1))
+	f.addMovement(id, "outflow", "1000", "10", day(9))
+	f.addMovement(id, "outflow", "20", "", day(20))
+
+	got := f.portfolio(period(dayRef(3), day(28)))
+	if got.Totals.PositionsUnavailable != 1 || !got.Totals.Yield.IsZero() {
+		t.Fatalf("totals = %+v, want the position unavailable and out of the yield", got.Totals)
+	}
+	for _, p := range positionsOf(got) {
+		if p.UnavailableReason != investments.YieldReasonNoPrice || !p.ClosedAsOfTo {
+			t.Fatalf("got %+v, want closed without a price", p)
+		}
+	}
+}
+
+// Units bought again after an unpriced sale have a known result.
+func TestPortfolioMeasuresUnitsBoughtAgainAfterAnUnpricedSale(t *testing.T) {
+	f := newLedgerFixture(t)
+	id := f.addHolding(equity("0"))
+	f.addMovement(id, "inflow", "800", "10", day(1))
+	f.addMovement(id, "outflow", "900", "10", day(9))
+	f.addMovement(id, "inflow", "1000", "10", day(12))
+	f.addMovement(id, "outflow", "1300", "10", day(20))
+
+	got := f.portfolio(period(dayRef(3), day(28))).Totals
+	if got.PositionsUnavailable != 0 || got.PositionsPartialStart != 1 {
+		t.Fatalf("totals = %+v, want one partial start", got)
+	}
+	sameDecimal(t, "yield", got.Yield, "300")
+}

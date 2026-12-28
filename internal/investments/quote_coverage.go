@@ -140,11 +140,12 @@ func AssetHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time, 
 // that belong to the asset, sold ones included. The sync only prices a holding
 // from the day it first saw it, so this is what makes the market backfill reach
 // back. A sale counts as much as a purchase: when the provider did not send the
-// purchase, it still proves the asset was held. A provento moves no units and
-// does not count.
+// purchase, it still proves the asset was held, from an unknown day: a year
+// before it is assumed, enough to open a yearly period. A provento moves no
+// units and does not count.
 func syncedHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT fi.id, `+syncedHoldingColumns+`, m.occurred_at, m.trade_date
+		SELECT fi.id, `+syncedHoldingColumns+`, m.direction, m.occurred_at, m.trade_date
 		FROM `+SyncedMovementsSource+` m
 		JOIN financial_investments fi ON fi.id = m.investment_id
 		WHERE m.quantity IS NOT NULL`)
@@ -153,18 +154,19 @@ func syncedHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time,
 	}
 	defer rows.Close()
 	type movedHolding struct {
-		holding SyncedHolding
-		from    time.Time
+		holding   SyncedHolding
+		from      time.Time
+		purchased bool
 	}
 	moved := map[string]movedHolding{}
 	for rows.Next() {
 		var (
-			id       string
-			row      syncedHoldingRow
-			occurred sql.NullString
-			traded   *time.Time
+			id                  string
+			row                 syncedHoldingRow
+			direction, occurred sql.NullString
+			traded              *time.Time
 		)
-		if err := rows.Scan(append(append([]any{dbtypes.ID(&id)}, row.dests()...), dbtypes.Time(&occurred), dbtypes.Date(&traded))...); err != nil {
+		if err := rows.Scan(append(append([]any{dbtypes.ID(&id)}, row.dests()...), &direction, dbtypes.Time(&occurred), dbtypes.Date(&traded))...); err != nil {
 			return nil, err
 		}
 		when := traded
@@ -177,14 +179,15 @@ func syncedHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time,
 			continue
 		}
 		day := MovementDay(*when)
-		if known, ok := moved[id]; ok && !day.Before(known.from) {
+		purchased := direction.String == "inflow"
+		if known, ok := moved[id]; ok && !day.Before(known.from) && !(purchased && day.Equal(known.from)) {
 			continue
 		}
 		holding, err := row.holding()
 		if err != nil {
 			return nil, err
 		}
-		moved[id] = movedHolding{holding, day}
+		moved[id] = movedHolding{holding, day, purchased}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -194,6 +197,9 @@ func syncedHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time,
 	rows.Close()
 	var earliest *time.Time
 	for _, m := range moved {
+		if !m.purchased {
+			m.from = m.from.AddDate(-1, 0, 0)
+		}
 		if earliest != nil && !m.from.Before(*earliest) {
 			continue
 		}

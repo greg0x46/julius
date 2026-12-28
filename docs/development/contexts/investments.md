@@ -46,7 +46,8 @@ complete, and the days before it count as zero instead of unavailable. It also
 makes the asset need a price from that day on: `AssetHeldFrom` counts the
 earliest recorded purchase of any provider holding of the asset, so the market
 backfill reaches back to it when the asset has automatic quotes. Units moved by
-the provider's own movements count the same way, sold holdings included. Recorded
+the provider's own movements count the same way, sold holdings included; when the
+first one is a sale, the history starts a year before it. Recorded
 movements are listed with the provider's (`origin: "manual"`), carry a
 **Manual** tag and open their editor; the provider's rows stay read-only. They
 cannot be reconciled with bank entries, and if the institution starts sending the
@@ -428,10 +429,16 @@ superseded.
 A synced fixed income title has no public price to fetch, so a day its quotes do
 not cover is **estimated**: linear interpolation between the known unit prices
 before and after it, which are its quotes and, on days without one, its own
-purchases and redemptions (amount ÷ quantity). Quotes always win and nothing is
-extrapolated past the first or last known price. The estimate is computed on
+purchases and redemptions (amount ÷ quantity). Only a gap between known
+prices longer than 10 days is estimated, from its first day; in a shorter one the
+earlier price holds. Quotes win over a movement of the same day, and
+over a redemption up to 10 days later or between two of them, whose amount may be
+net of taxes. A purchase that
+accounts for every unit held replaces the derived `issue` price; when units
+left and no such purchase exists, no estimate starts from that price. Nothing is extrapolated past the first or last known
+price. The estimate is computed on
 read, never stored, and `estimated: true` marks a period or day whose opening or
-closing value uses one. A past period's estimate can change when a later price
+closing value uses one (`end_estimated`: the closing value of a portfolio position). A past period's estimate can change when a later price
 arrives. Wealth history does not estimate: it keeps the last observed price.
 
 ## Period view
@@ -452,7 +459,8 @@ The legacy `/api/investments` and `/yield` endpoints are untouched.
   inception (opening value zero). Per position, if the opening day has no price
   the period starts on the first priced day (`partial_start`, `opening_on`).
   One sold before any price is unavailable (`saldo_indisponivel`,
-  `closed_as_of_to`), not omitted: its result is unknown.
+  `closed_as_of_to`), not omitted: its result is unknown, whatever proventos
+  were paid after the sale. Units bought again are measured from the sale on.
 - **Which positions.** A position bought after `to` is left out; one open at
   `to` and closed since is reported with its as-of quantity and value. One
   closed at `to` (`closed_as_of_to`) stays in the numbers when it was worth
@@ -582,7 +590,9 @@ position still held at the closing date disables the plot. A position first
 valued after the opening day (`partial_start`) does not: a note under the yield
 plot names it and the day it counts from (`opening_on`). Neither does one sold
 with an unknown result, worth zero since: a note names it as left out of the
-yield. Any of them disables the weight change in allocation. Another note names
+yield, and why. A sold one that lacks only a date's exchange rate leaves that
+date without a yield point; at the closing date it disables the yield plot, not
+the balance. Any of them disables the weight change in allocation. Another note names
 the assets with `estimated` values. The change panel shows net contributions and
 yield as signed amounts. The rate comes from the server. The operations
 list filters workspace records by their own date and opens the existing drawer.

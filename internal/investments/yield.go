@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -57,8 +58,10 @@ type YieldResult struct {
 	To         time.Time
 	Partial    bool
 	// Estimated reports that a price at either end was interpolated between
-	// two known ones (see syncedSeries.estimatedPrice).
+	// two known ones (see syncedSeries.priceFor).
 	Estimated bool
+	// EndEstimated reports it for the closing price alone.
+	EndEstimated bool
 }
 
 // DayYield is the rendimento of one day: V(Day) − V(Day−1) − flows on Day.
@@ -137,7 +140,8 @@ func yieldOver(series valueSeries, from *time.Time, to time.Time) (YieldResult, 
 		startValue, ok = series.value(start)
 	}
 	result.From, result.StartValue = start, startValue
-	result.Estimated = series.estimated(start) || series.estimated(to)
+	result.EndEstimated = series.estimated(to)
+	result.Estimated = result.EndEstimated || series.estimated(start)
 	result.NetFlows = series.flows(start, to)
 	result.Value = endValue.Sub(startValue).Sub(result.NetFlows)
 	return result, nil
@@ -200,6 +204,8 @@ type flowEvent struct {
 	inflow   bool
 	// opening is a balance registered as already held.
 	opening bool
+	// restored is a purchase derived from the holding's terms, not a movement.
+	restored bool
 }
 
 func sumFlows(events []flowEvent, from, to time.Time) decimal.Decimal {
@@ -363,7 +369,7 @@ func newSyncedSeries(holding SyncedHolding, quotes []AssetQuote, movements []syn
 	// that day, bought for amountOriginal.
 	if !hasInflow {
 		if _, boughtOn, ok := holding.issuePrice(); ok {
-			purchase := flowEvent{day: boughtOn, cash: *holding.AmountOriginal, inflow: true}
+			purchase := flowEvent{day: boughtOn, cash: *holding.AmountOriginal, inflow: true, restored: true}
 			purchase.quantity = s.quantityAt(boughtOn)
 			s.events = append([]flowEvent{purchase}, s.events...)
 			sort.SliceStable(s.events, func(i, j int) bool { return s.events[i].day.Before(s.events[j].day) })
@@ -396,7 +402,7 @@ func newSyncedSeries(holding SyncedHolding, quotes []AssetQuote, movements []syn
 		}
 	}
 	if holding.isFixedIncome() {
-		s.known = knownPrices(quotes, s.events)
+		s.usePurchasePrice()
 	}
 	return s, nil
 }
@@ -413,55 +419,109 @@ func (h SyncedHolding) pricesNeededUntil(d time.Time) time.Time {
 	return d
 }
 
+// usePurchasePrice settles what the title was bought at and builds s.known.
+//
+// The issue price divides the original principal by the units held at a sync.
+// After a partial redemption that is wrong when the institution keeps stating
+// the full principal, so the purchase replaces it when it accounts for every
+// unit held. A top-up of a title whose purchase was not sent does not. Without
+// such a purchase, units that left, by a redemption sent or not, make the issue
+// price unverifiable: it stays as a quote but no estimate starts from it.
+func (s *syncedSeries) usePurchasePrice() {
+	unitsLeft := slices.ContainsFunc(s.events, func(event flowEvent) bool { return event.quantity.IsNegative() })
+	first := slices.IndexFunc(s.events, func(event flowEvent) bool {
+		return event.inflow && event.quantity.IsPositive() && event.cash.IsPositive()
+	})
+	trusted := false
+	if first >= 0 && s.quantityKnown {
+		purchase := s.events[first]
+		before := s.quantityAt(purchase.day.AddDate(0, 0, -1))
+		// The same 1% a redemption may exceed the units bought by.
+		trusted = before.Abs().LessThanOrEqual(purchase.quantity.Div(decimal.NewFromInt(100))) &&
+			(!purchase.restored || !unitsLeft)
+		// Fewer units than were bought: a redemption was not sent.
+		unitsLeft = unitsLeft || !trusted && before.IsNegative()
+	}
+	if trusted {
+		s.quotes = withPurchasePrice(s.quotes, s.events[first])
+	}
+	quotes, events := s.quotes, s.events
+	if unitsLeft && !trusted {
+		quotes = slices.DeleteFunc(slices.Clone(quotes), isIssueQuote)
+		events = slices.DeleteFunc(slices.Clone(events), func(event flowEvent) bool { return event.restored })
+	}
+	s.known = knownPrices(quotes, events)
+}
+
+func isIssueQuote(quote AssetQuote) bool { return quote.Origin == QuoteOriginIssue }
+
+// withPurchasePrice replaces the issue quotes with the price of purchase. The
+// quotes may be shared between holdings, so they are copied.
+func withPurchasePrice(quotes []AssetQuote, purchase flowEvent) []AssetQuote {
+	first := slices.IndexFunc(quotes, isIssueQuote)
+	if first < 0 {
+		return quotes
+	}
+	paid := quotes[first]
+	paid.QuotedOn = purchase.day
+	paid.Price = purchase.cash.DivRound(purchase.quantity, 12)
+	kept := slices.DeleteFunc(slices.Clone(quotes), isIssueQuote)
+	at, observed := slices.BinarySearchFunc(kept, paid.QuotedOn, func(quote AssetQuote, day time.Time) int {
+		return quote.QuotedOn.Compare(day)
+	})
+	if observed {
+		return kept
+	}
+	return slices.Insert(kept, at, paid)
+}
+
 type knownPrice struct {
 	day   time.Time
 	price decimal.Decimal
+	// quoted is false for a price taken from a movement.
+	quoted bool
 }
 
 // knownPrices are the unit prices of a title stated by its quotes and, on days
 // without one, by its own purchases and redemptions (amount ÷ quantity). The
-// movements price a title redeemed before any sync quoted it.
+// movements price a title redeemed before any sync quoted it. A redemption may
+// state what was received net of taxes, so its price is used only where quotes
+// say nothing: neither shortly before it nor on both sides.
 func knownPrices(quotes []AssetQuote, events []flowEvent) []knownPrice {
 	known := make([]knownPrice, 0, len(quotes)+len(events))
 	seen := map[time.Time]bool{}
 	for _, quote := range quotes {
 		seen[quote.QuotedOn] = true
-		known = append(known, knownPrice{quote.QuotedOn, quote.Price})
+		known = append(known, knownPrice{quote.QuotedOn, quote.Price, true})
 	}
 	for _, event := range events {
 		if seen[event.day] || event.quantity.IsZero() {
 			continue
+		}
+		if event.quantity.IsNegative() {
+			if quote, ok := latestQuoteOn(quotes, event.day); ok &&
+				(event.day.Sub(quote.QuotedOn) <= maxQuoteAge || quotes[len(quotes)-1].QuotedOn.After(event.day)) {
+				continue
+			}
 		}
 		price := event.cash.DivRound(event.quantity, 12)
 		if !price.IsPositive() {
 			continue
 		}
 		seen[event.day] = true
-		known = append(known, knownPrice{event.day, price})
+		known = append(known, knownPrice{event.day, price, false})
 	}
 	sort.Slice(known, func(i, j int) bool { return known[i].day.Before(known[j].day) })
 	return known
 }
 
-// estimatedPrice interpolates linearly between the known prices around d. It
-// never extrapolates. Only fixed income qualifies: it accrues along a smooth
-// curve, where a stock's price between two days is anyone's guess.
-func (s *syncedSeries) estimatedPrice(d time.Time) (decimal.Decimal, bool) {
-	i := sort.Search(len(s.known), func(i int) bool { return !s.known[i].day.Before(d) })
-	if i == len(s.known) {
-		return decimal.Zero, false
-	}
-	next := s.known[i]
-	if next.day.Equal(d) {
-		return next.price, true
-	}
-	if i == 0 {
-		return decimal.Zero, false
-	}
-	previous := s.known[i-1]
+// interpolate is the price of d on the line between two known prices around it.
+// It never extrapolates. Only fixed income has known prices to pass: it accrues
+// along a smooth curve, where a stock's price between two days is anyone's guess.
+func interpolate(previous, next knownPrice, d time.Time) decimal.Decimal {
 	elapsed := decimal.NewFromInt(int64(d.Sub(previous.day) / (24 * time.Hour)))
 	total := decimal.NewFromInt(int64(next.day.Sub(previous.day) / (24 * time.Hour)))
-	return previous.price.Add(next.price.Sub(previous.price).Mul(elapsed).DivRound(total, 12)), true
+	return previous.price.Add(next.price.Sub(previous.price).Mul(elapsed).DivRound(total, 12))
 }
 
 // MovementDay is the calendar day of a provider movement. Pluggy sends
@@ -488,19 +548,39 @@ func (s *syncedSeries) quantityAt(d time.Time) decimal.Decimal {
 
 func (s *syncedSeries) value(d time.Time) (decimal.Decimal, bool) {
 	return s.valueWith(d, func(quotes []AssetQuote, d time.Time) (decimal.Decimal, bool) {
-		if price, ok := priceOn(quotes, d); ok {
-			return price, true
-		}
-		return s.estimatedPrice(d)
+		price, _, ok := s.priceFor(quotes, d)
+		return price, ok
 	})
 }
 
 func (s *syncedSeries) estimated(d time.Time) bool {
-	if _, observed := s.valueWith(d, priceOn); observed {
-		return false
+	estimated := false
+	s.valueWith(d, func(quotes []AssetQuote, d time.Time) (decimal.Decimal, bool) {
+		price, interpolated, ok := s.priceFor(quotes, d)
+		estimated = interpolated
+		return price, ok
+	})
+	return estimated
+}
+
+// priceFor is the price of d and whether it is an estimate rather than a quote.
+// Between two known prices close enough for the first to bridge, it is kept; a
+// longer gap is interpolated from its first day, or the days the price covers
+// would stay flat and the next jump by all of them. After the last known price
+// that one holds, never an older quote.
+func (s *syncedSeries) priceFor(quotes []AssetQuote, d time.Time) (price decimal.Decimal, estimated, ok bool) {
+	next := sort.Search(len(s.known), func(i int) bool { return s.known[i].day.After(d) })
+	if next > 0 {
+		previous := s.known[next-1]
+		if !previous.day.Equal(d) && next < len(s.known) && s.known[next].day.Sub(previous.day) > maxQuoteAge {
+			return interpolate(previous, s.known[next], d), true, true
+		}
+		if d.Sub(previous.day) <= maxQuoteAge {
+			return previous.price, !previous.quoted, true
+		}
 	}
-	_, ok := s.value(d)
-	return ok
+	price, ok = priceOn(quotes, d)
+	return price, false, ok
 }
 
 // valueHeld is value with the latest price however old: wealth keeps a
