@@ -104,9 +104,9 @@ func UpsertConnectorQuotes(ctx context.Context, conn *sql.DB, quotes []AssetQuot
 }
 
 // AssetHeldFrom is the first day any manual position of the asset took units
-// in (opening balance, purchase or transfer in), or the owner recorded a
-// purchase of a provider holding of it: the earliest day the asset needs a
-// price. Nil when nothing holds it.
+// in (opening balance, purchase or transfer in), or the first units moved in a
+// provider holding of it: the earliest day the asset is known to need a price.
+// Nil when nothing holds it.
 func AssetHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time, error) {
 	var first sql.NullString
 	err := q.QueryRowContext(ctx, `
@@ -126,50 +126,65 @@ func AssetHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time, 
 		}
 		heldFrom = &day
 	}
-	recorded, err := manualPurchaseHeldFrom(ctx, q, assetID)
+	synced, err := syncedHeldFrom(ctx, q, assetID)
 	if err != nil {
 		return nil, err
 	}
-	if recorded != nil && (heldFrom == nil || recorded.Before(*heldFrom)) {
-		heldFrom = recorded
+	if synced != nil && (heldFrom == nil || synced.Before(*heldFrom)) {
+		heldFrom = synced
 	}
 	return heldFrom, nil
 }
 
-// manualPurchaseHeldFrom is the earliest purchase the owner recorded for a
-// provider holding that belongs to the asset. The sync only prices a holding
-// from the day it first saw it, so a purchase recorded earlier is what makes
-// the market backfill reach back to it.
-func manualPurchaseHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time, error) {
+// syncedHeldFrom is the day of the earliest movement of the provider holdings
+// that belong to the asset, sold ones included. The sync only prices a holding
+// from the day it first saw it, so this is what makes the market backfill reach
+// back. A sale counts as much as a purchase: when the provider did not send the
+// purchase, it still proves the asset was held. A provento moves no units and
+// does not count.
+func syncedHeldFrom(ctx context.Context, q Querier, assetID string) (*time.Time, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT fi.id, `+syncedHoldingColumns+`, MIN(m.trade_date)
-		FROM manual_investment_movements m
+		SELECT fi.id, `+syncedHoldingColumns+`, m.occurred_at, m.trade_date
+		FROM `+SyncedMovementsSource+` m
 		JOIN financial_investments fi ON fi.id = m.investment_id
-		WHERE m.direction = 'inflow'
-		GROUP BY fi.id`)
+		WHERE m.quantity IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	type purchase struct {
+	type movedHolding struct {
 		holding SyncedHolding
-		from    *time.Time
+		from    time.Time
 	}
-	var purchases []purchase
+	moved := map[string]movedHolding{}
 	for rows.Next() {
 		var (
-			id   string
-			row  syncedHoldingRow
-			from *time.Time
+			id       string
+			row      syncedHoldingRow
+			occurred sql.NullString
+			traded   *time.Time
 		)
-		if err := rows.Scan(append(append([]any{dbtypes.ID(&id)}, row.dests()...), dbtypes.Date(&from))...); err != nil {
+		if err := rows.Scan(append(append([]any{dbtypes.ID(&id)}, row.dests()...), dbtypes.Time(&occurred), dbtypes.Date(&traded))...); err != nil {
 			return nil, err
+		}
+		when := traded
+		if when == nil {
+			if when, err = dbtypes.ParseNullTime(occurred); err != nil {
+				return nil, err
+			}
+		}
+		if when == nil {
+			continue
+		}
+		day := MovementDay(*when)
+		if known, ok := moved[id]; ok && !day.Before(known.from) {
+			continue
 		}
 		holding, err := row.holding()
 		if err != nil {
 			return nil, err
 		}
-		purchases = append(purchases, purchase{holding, from})
+		moved[id] = movedHolding{holding, day}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -178,13 +193,17 @@ func manualPurchaseHeldFrom(ctx context.Context, q Querier, assetID string) (*ti
 	// result set above is drained.
 	rows.Close()
 	var earliest *time.Time
-	for _, p := range purchases {
-		asset, found, err := FindSyncedAsset(ctx, q, p.holding)
+	for _, m := range moved {
+		if earliest != nil && !m.from.Before(*earliest) {
+			continue
+		}
+		asset, found, err := FindSyncedAsset(ctx, q, m.holding)
 		if err != nil {
 			return nil, err
 		}
-		if found && asset.ID == assetID && p.from != nil && (earliest == nil || p.from.Before(*earliest)) {
-			earliest = p.from
+		if found && asset.ID == assetID {
+			from := m.from
+			earliest = &from
 		}
 	}
 	return earliest, nil

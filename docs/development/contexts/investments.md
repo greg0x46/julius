@@ -45,7 +45,8 @@ history treat them like the provider's: a recorded purchase makes the history
 complete, and the days before it count as zero instead of unavailable. It also
 makes the asset need a price from that day on: `AssetHeldFrom` counts the
 earliest recorded purchase of any provider holding of the asset, so the market
-backfill reaches back to it when the asset has automatic quotes. Recorded
+backfill reaches back to it when the asset has automatic quotes. Units moved by
+the provider's own movements count the same way, sold holdings included. Recorded
 movements are listed with the provider's (`origin: "manual"`), carry a
 **Manual** tag and open their editor; the provider's rows stay read-only. They
 cannot be reconciled with bank entries, and if the institution starts sending the
@@ -424,6 +425,15 @@ newer than the last typed valuation, that day's yield is unavailable
 (`saldo_indisponivel`): it does not fall back to a valuation the quote already
 superseded.
 
+A synced fixed income title has no public price to fetch, so a day its quotes do
+not cover is **estimated**: linear interpolation between the known unit prices
+before and after it, which are its quotes and, on days without one, its own
+purchases and redemptions (amount ÷ quantity). Quotes always win and nothing is
+extrapolated past the first or last known price. The estimate is computed on
+read, never stored, and `estimated: true` marks a period or day whose opening or
+closing value uses one. A past period's estimate can change when a later price
+arrives. Wealth history does not estimate: it keeps the last observed price.
+
 ## Period view
 
 `GET /api/investment-portfolio?from=&to=&group_by=&source=&account_id=`
@@ -441,6 +451,8 @@ The legacy `/api/investments` and `/yield` endpoints are untouched.
   the end of `d`. Without `from` the period is each position's life since
   inception (opening value zero). Per position, if the opening day has no price
   the period starts on the first priced day (`partial_start`, `opening_on`).
+  One sold before any price is unavailable (`saldo_indisponivel`,
+  `closed_as_of_to`), not omitted: its result is unknown.
 - **Which positions.** A position bought after `to` is left out; one open at
   `to` and closed since is reported with its as-of quantity and value. One
   closed at `to` (`closed_as_of_to`) stays in the numbers when it was worth
@@ -562,11 +574,16 @@ links still open `/investimentos/:id`.
 Performance reads up to eight additional period snapshots with the same
 opening date and different closing dates through the portfolio query cache.
 The plot uses `end_value` or cumulative `yield`. A sample with
-any unavailable position, or whose request failed, has no point: a dashed line
+an unavailable position still held, or whose request failed, has no point: a dashed line
 joins the known points around it. Each such date is listed with the assets that
 had no value, or as not loaded.
-An unbounded start or a single day has no series comparison. Partial history
-disables date comparisons. The change panel shows net contributions and
+An unbounded start or a single day has no series comparison. An unavailable
+position still held at the closing date disables the plot. A position first
+valued after the opening day (`partial_start`) does not: a note under the yield
+plot names it and the day it counts from (`opening_on`). Neither does one sold
+with an unknown result, worth zero since: a note names it as left out of the
+yield. Any of them disables the weight change in allocation. Another note names
+the assets with `estimated` values. The change panel shows net contributions and
 yield as signed amounts. The rate comes from the server. The operations
 list filters workspace records by their own date and opens the existing drawer.
 

@@ -108,6 +108,8 @@ type PortfolioPosition struct {
 	OpeningOn       time.Time
 	PartialStart    bool
 	HistoryComplete bool
+	// Estimated: the opening or closing value uses an interpolated price.
+	Estimated bool
 
 	StartValue    decimal.Decimal
 	EndValue      decimal.Decimal
@@ -481,7 +483,7 @@ func (l *portfolioLoader) position(ctx context.Context, valued *valuation.Valuat
 		var quotes []AssetQuote
 		if listed.AssetID != nil {
 			var err error
-			if quotes, err = l.cache.assetQuotes(ctx, l.q, *listed.AssetID, to); err != nil {
+			if quotes, err = l.cache.assetQuotes(ctx, l.q, *listed.AssetID, extras.holding.pricesNeededUntil(to)); err != nil {
 				return nil, false, err
 			}
 		}
@@ -558,10 +560,19 @@ func (l *portfolioLoader) position(ctx context.Context, valued *valuation.Valuat
 		}
 	}
 	if period.StartValue.IsZero() && period.EndValue.IsZero() && len(flows) == 0 {
+		if period.Partial {
+			// It was held when the period opened and sold before any price:
+			// its result is unknown, which is not the same as nothing.
+			result.UnavailableReason = YieldReasonNoPrice
+			result.ClosedAsOfTo = quantity != nil && !quantity.IsPositive()
+			result.ProvisionedTaxes = nil
+			result.Invested = convertOrNil(ctx, valued, invested, result.CurrencyCode)
+			return result, true, nil
+		}
 		return result, false, nil
 	}
 
-	result.OpeningOn, result.PartialStart = period.From, period.Partial
+	result.OpeningOn, result.PartialStart, result.Estimated = period.From, period.Partial, period.Estimated
 	native := &PortfolioNative{StartValue: period.StartValue, EndValue: period.EndValue}
 	for _, event := range flows {
 		if event.cash.IsPositive() {

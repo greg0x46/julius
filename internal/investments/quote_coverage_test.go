@@ -152,6 +152,31 @@ func TestAssetHeldFromIsTheFirstDayUnitsCameIn(t *testing.T) {
 	}
 }
 
+// Units moved in a provider holding, even one sold since, need prices too: a
+// sale proves the asset was held when its purchase was never sent.
+func TestAssetHeldFromCountsTheMovementsOfSyncedHoldings(t *testing.T) {
+	f := newLedgerFixture(t)
+	sold := equity("0")
+	id := f.addHolding(sold)
+	asset, err := investments.ResolveSyncedAsset(f.ctx, f.conn, sold)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := equity("5")
+	other.Name, other.Code = strRef("Other"), strRef("OTHR3")
+	f.addMovement(f.addHolding(other), "inflow", "50", "5", day(1))
+
+	f.addMovement(id, "outflow", "3", "", day(2)) // a dividend moves no units
+	f.addMovement(id, "outflow", "100", "10", day(9))
+	if got, err := investments.AssetHeldFrom(f.ctx, f.conn, asset.ID); err != nil || got == nil || !got.Equal(day(9)) {
+		t.Fatalf("AssetHeldFrom = %v, %v; want the sale, day 9", got, err)
+	}
+	f.addMovement(id, "inflow", "80", "8", day(4))
+	if got, err := investments.AssetHeldFrom(f.ctx, f.conn, asset.ID); err != nil || got == nil || !got.Equal(day(4)) {
+		t.Fatalf("AssetHeldFrom = %v, %v; want the purchase, day 4", got, err)
+	}
+}
+
 // Precedence is stated on the origin, not on the writer's name: a market data
 // provider replaces another market price, whichever provider wrote it, and
 // never a price the sync observed or one derived from the title.

@@ -16,6 +16,8 @@ type investmentDayYieldDTO struct {
 	Value    string `json:"value"`
 	EndValue string `json:"end_value"`
 	NetFlows string `json:"net_flows"`
+	// Estimated: a price of the day or the one before was interpolated.
+	Estimated bool `json:"estimated"`
 }
 
 // investmentYieldDTO is a holding's rendimento over a period. Value is nil
@@ -26,6 +28,7 @@ type investmentYieldDTO struct {
 	From              *string                 `json:"from"`
 	To                string                  `json:"to"`
 	Partial           bool                    `json:"partial"`
+	Estimated         bool                    `json:"estimated"`
 	Value             *string                 `json:"value"`
 	StartValue        *string                 `json:"start_value"`
 	EndValue          *string                 `json:"end_value"`
@@ -82,7 +85,7 @@ func handleGetInvestmentPositionYield(conn *sql.DB) http.HandlerFunc {
 			fromDay := result.From.Format(investments.DateLayout)
 			value, start, end, flows := money.CanonicalDecimal(result.Value), money.CanonicalDecimal(result.StartValue),
 				money.CanonicalDecimal(result.EndValue), money.CanonicalDecimal(result.NetFlows)
-			dto.From, dto.Partial = &fromDay, result.Partial
+			dto.From, dto.Partial, dto.Estimated = &fromDay, result.Partial, result.Estimated
 			dto.Value, dto.StartValue, dto.EndValue, dto.NetFlows = &value, &start, &end, &flows
 		case errors.As(err, &reason):
 			dto.UnavailableReason = &reason.Reason
@@ -107,6 +110,7 @@ func handleGetInvestmentPositionYield(conn *sql.DB) http.HandlerFunc {
 				dto.Days[i] = investmentDayYieldDTO{
 					Day: day.Day.Format(investments.DateLayout), Value: money.CanonicalDecimal(day.Value),
 					EndValue: money.CanonicalDecimal(day.EndValue), NetFlows: money.CanonicalDecimal(day.NetFlows),
+					Estimated: day.Estimated,
 				}
 			}
 		}

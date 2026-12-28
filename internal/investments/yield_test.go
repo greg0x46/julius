@@ -132,9 +132,29 @@ func TestPositionYieldOfFixedIncomeWithoutMovementsStartsFromItsPurchasePrice(t 
 }
 
 // A purchase PU from 2024 must not price January 2026: that would report two
-// years of accrual as the period's rendimento. The period starts on the first
-// day a recent quote covers instead, and says so.
+// years of accrual as the period's rendimento. A stock's period starts on the
+// first day a recent quote covers instead, and says so.
 func TestPositionYieldStartsAtTheFirstPricedDayWhenTheStartHasNoRecentQuote(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := equity("10")
+	id := f.addHolding(holding)
+	f.addMovement(id, "inflow", "1000", "10", calendarDay("2024-09-06"))
+	f.recordQuote(holding, "2024-09-06T12:00:00Z", "1000")
+	f.recordQuote(holding, "2026-08-31T12:00:00Z", "1500")
+	f.recordQuote(holding, "2026-09-28T12:00:00Z", "1510")
+
+	from := calendarDay("2026-01-01")
+	period := f.yield(id, &from, "2026-09-28")
+	if !period.Partial || period.Estimated || !period.From.Equal(calendarDay("2026-08-31")) || period.Value.String() != "10" {
+		t.Fatalf("got %s from %s (partial %v, estimated %v), want 10 from 2026-08-31, partial",
+			period.Value, period.From.Format(investments.DateLayout), period.Partial, period.Estimated)
+	}
+}
+
+// Fixed income accrues smoothly, so a day between two known prices is estimated
+// and only the period's share of the accrual counts. 2026-01-01 is 482 of the
+// 724 days from the purchase (1.00) to the first quote (1.28145).
+func TestPositionYieldEstimatesFixedIncomeBetweenKnownPrices(t *testing.T) {
 	f := newLedgerFixture(t)
 	holding := lca()
 	id := f.addHolding(holding)
@@ -143,9 +163,42 @@ func TestPositionYieldStartsAtTheFirstPricedDayWhenTheStartHasNoRecentQuote(t *t
 
 	from := calendarDay("2026-01-01")
 	period := f.yield(id, &from, "2026-09-28")
-	if !period.Partial || !period.From.Equal(calendarDay("2026-08-31")) || period.Value.String() != "2.31" {
-		t.Fatalf("got %s from %s (partial %v), want 2.31 from 2026-08-31 (the quote's day), partial",
-			period.Value, period.From.Format(investments.DateLayout), period.Partial)
+	if period.Partial || !period.Estimated || !period.From.Equal(from) || period.StartValue.String() != "237.47" || period.Value.String() != "21.13" {
+		t.Fatalf("got %+v, want 21.13 from an estimated 237.47", period)
+	}
+
+	// The end is estimated from a quote after it, the same way.
+	gap := f.yield(id, &from, "2026-06-30")
+	if !gap.Estimated || gap.Partial || !gap.EndValue.GreaterThan(gap.StartValue) || !gap.EndValue.LessThan(dec("256.29")) {
+		t.Fatalf("got %+v, want an estimated end between the known prices", gap)
+	}
+
+	// Known prices stay as they are, and nothing is estimated past the last one.
+	observed := calendarDay("2026-09-01")
+	if got := f.yield(id, &observed, "2026-09-28"); got.Estimated {
+		t.Fatalf("got %+v, want observed prices", got)
+	}
+	_, err := investments.PositionYield(f.ctx, f.conn, id, &from, calendarDay("2026-11-30"))
+	var reason *investments.YieldUnavailableError
+	if !errors.As(err, &reason) || reason.Reason != investments.YieldReasonNoPrice {
+		t.Fatalf("err = %v, want no price after the last quote", err)
+	}
+}
+
+// A title redeemed before any sync priced it is estimated from what was paid
+// and received for its units.
+func TestPositionYieldEstimatesARedeemedTitleFromItsMovements(t *testing.T) {
+	f := newLedgerFixture(t)
+	holding := cdb("2026-01-01T03:00:00Z")
+	holding.Quantity, holding.Amount, holding.AmountOriginal = decRef("0"), nil, nil
+	id := f.addHolding(holding)
+	f.addMovement(id, "inflow", "1000", "100000", calendarDay("2026-01-01"))
+	f.addMovement(id, "outflow", "1100", "100000", calendarDay("2026-04-11"))
+
+	from := calendarDay("2026-02-20") // halfway: 1050
+	got := f.yield(id, &from, "2026-04-30")
+	if got.Partial || !got.Estimated || got.StartValue.String() != "1050" || got.Value.String() != "50" {
+		t.Fatalf("got %+v, want 50 from an estimated 1050", got)
 	}
 }
 
