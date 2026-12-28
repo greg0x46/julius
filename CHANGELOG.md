@@ -4,6 +4,18 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.25.0 — 2026-12-28
+
+### Features
+
+- **goals:** Project the active goal's monthly contribution as a planned cost
+
+### Fixes
+
+- **investments:** Stop counting purchases the provider never sent as yield
+- **goals:** Leave dividends out of the average contribution
+- **goals:** Queue concurrent goal activations instead of deadlocking on Postgres
+
 ## v0.24.10 — 2026-12-28
 
 ### Fixes
