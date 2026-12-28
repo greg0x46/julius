@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.24.9 — 2026-12-28
+
+### Fixes
+
+- **deps:** Bump github.com/jackc/pgx/v5 from 5.13.0 to 5.14.0 in the go-minor-patch group ([#264](https://github.com/greg0x46/julius/pull/264))
+
 ## v0.24.8 — 2026-12-28
 
 ### Fixes
