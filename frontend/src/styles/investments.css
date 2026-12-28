@@ -235,6 +235,8 @@
 
 .investment-hint-content {
   max-width: 18rem;
+  /* A hint in a section header would inherit its nowrap and be cut off. */
+  white-space: normal;
   font-size: var(--fs-caption);
 }
 

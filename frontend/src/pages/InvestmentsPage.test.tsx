@@ -528,6 +528,13 @@ it("samples real closing dates with a fixed start, then switches metrics without
   expect(queries.length).toBe(before);
 });
 
+/** The chart's notes stay out of the way until its icon is used. */
+async function openChartNotes() {
+  expect(screen.queryByText("Avaliações em datas selecionadas do período.")).toBeNull();
+  await userEvent.click(screen.getByRole("button",{name:/^Sobre este gráfico/}));
+  expect(await screen.findByText("Avaliações em datas selecionadas do período.")).toBeVisible();
+}
+
 it("bridges sampled dates without a full valuation and names the assets that had none", async () => {
   const complete = { ...periodTotals, partial:false, positions_unavailable:0, positions_partial_start:0 };
   vi.mocked(portfolioApi.getInvestmentPeriod).mockImplementation(async params => {
@@ -545,6 +552,7 @@ it("bridges sampled dates without a full valuation and names the assets that had
   await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
   const chart = await screen.findByRole("img",{name:"Rendimento acumulado"});
   expect(chart.querySelector("[data-bridge]")?.getAttribute("d")).toMatch(/^M[^M]+$/);
+  await openChartNotes();
   expect(screen.getByText(/O tracejado liga as datas conhecidas/)).toBeVisible();
   expect(screen.getByText(`15/09/2025 · Sem valor: ${periodUnavailable.name} (2×)`)).toBeVisible();
   expect(screen.queryByText(/Histórico insuficiente/)).toBeNull();
@@ -562,6 +570,7 @@ it("reports a failed sample as not loaded instead of blaming an asset", async ()
   await screen.findByRole("region",{name:/Carteira em/});
   await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
   await screen.findByRole("img",{name:"Rendimento acumulado"});
+  await openChartNotes();
   expect(screen.getByText("15/09/2025 · Não foi possível consultar esta data")).toBeVisible();
   expect(screen.queryByText(/Sem valor/)).toBeNull();
   await userEvent.selectOptions(screen.getByLabelText("Consultar data do gráfico"), "15/09/2025");
@@ -587,6 +596,7 @@ it.each([
   await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
   const chart = await screen.findByRole("img",{name:"Rendimento acumulado"});
   expect(chart.querySelector("[data-bridge]")).toHaveAttribute("d","");
+  await openChartNotes();
   expect(screen.getByText("Datas sem ponto no gráfico:")).toBeVisible();
   expect(screen.queryAllByText(/Histórico insuficiente/)).toHaveLength(insufficient ? 1 : 0);
 });
@@ -607,6 +617,7 @@ it("plots a period in which a position was first valued late, and says from when
   await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
   expect(await screen.findByRole("img",{name:"Rendimento acumulado"})).toBeVisible();
   const note = `Rendimento de ${periodTesouro.name} contado a partir de 10/09/2025, primeira data com valor.`;
+  await openChartNotes();
   expect(screen.getByText(note)).toBeVisible();
   expect(screen.queryByText(/Histórico parcial/)).toBeNull();
   expect(screen.queryByText(/Histórico insuficiente/)).toBeNull();
@@ -631,6 +642,7 @@ it("plots a period with estimated values and a sold position of unknown result, 
   await screen.findByRole("region",{name:/Carteira em/});
   await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
   expect(await screen.findByRole("img",{name:"Rendimento acumulado"})).toBeVisible();
+  await openChartNotes();
   expect(screen.getByText("Fora do rendimento, por falta de preço antes da venda: BBAS3.")).toBeVisible();
   expect(screen.getByText("Fora do rendimento, por falta de movimentações: XPTO3.")).toBeVisible();
   expect(screen.getByText(`Valores estimados entre preços conhecidos: ${periodSynced.name}.`)).toBeVisible();
@@ -655,6 +667,7 @@ it("leaves a date without a point when only its exchange rate is missing for a s
   await screen.findByRole("region",{name:/Carteira em/});
   await userEvent.click(screen.getByRole("link",{name:"Desempenho"}));
   expect(await screen.findByRole("img",{name:"Rendimento acumulado"})).toBeVisible();
+  await openChartNotes();
   expect(screen.getByText("01/09/2025 · Sem valor: Ação US")).toBeVisible();
 });
 

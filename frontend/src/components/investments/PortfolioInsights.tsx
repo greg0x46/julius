@@ -22,8 +22,10 @@ import { investmentOperationKindName } from "../../presentation/investmentWorksp
 import { PageTabs, Section } from "../layout";
 import { Money } from "../shared/Money";
 import { Skeleton } from "../ui";
+import { ExclamationCircleOutlined, InfoCircleOutlined } from "../ui/icons";
 import { LinePlot } from "../ui/LinePlot";
 import type { InvestmentAccountsScope } from "./InvestmentAccountsDrawer";
+import { InvestmentHint } from "./InvestmentHint";
 import { InvestmentYieldValue } from "./InvestmentYieldValue";
 
 type Props = {
@@ -242,6 +244,38 @@ function lateStarts(data: InvestmentPeriod) {
   return [...starts].map(([key, start]) => ({ key, ...start }));
 }
 
+/** What qualifies the plot, behind an icon: a warning when something is estimated, left out or missing. */
+function ChartNotes({ notes, gaps, gapsTitle }: { notes: string[]; gaps: string[]; gapsTitle: string }) {
+  const { t } = useTranslation();
+  const lines = [...notes, ...(gaps.length > 0 ? [gapsTitle, ...gaps] : [])];
+  const Icon = lines.length > 0 ? ExclamationCircleOutlined : InfoCircleOutlined;
+  return (
+    <InvestmentHint
+      label={`${t("chartNotes")}: ${[t("sampledView"), ...lines].join(" ")}`}
+      content={
+        <>
+          <p>{t("sampledView")}</p>
+          {notes.map((note) => (
+            <p key={note}>{note}</p>
+          ))}
+          {gaps.length > 0 && (
+            <>
+              <p>{gapsTitle}</p>
+              <ul>
+                {gaps.map((gap) => (
+                  <li key={gap}>{gap}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      }
+    >
+      <Icon className={`investment-summary-info${lines.length > 0 ? " investment-summary-info-warning" : ""}`} />
+    </InvestmentHint>
+  );
+}
+
 function Trend({ data }: { data: InvestmentPeriod }) {
   const { t, language, hidden } = useTranslation();
   const [metric, setMetric] = useState<Metric>("yield");
@@ -288,8 +322,35 @@ function Trend({ data }: { data: InvestmentPeriod }) {
   const known = values.flatMap((value, i) => (value === null ? [] : [i]));
   const bridged = known.some((index, i) => i > 0 && index - known[i - 1] > 1);
   const title = t(metric === "yield" ? "gainTrend" : "balanceTrend");
+  const blocked = incomparable(data, metric);
+  const pending = samples.some((sample) => sample.isPending);
+  const notes = [
+    ...(metric === "yield"
+      ? [
+          ...lateStarts(data).map(({ name, date, count: repeated }) =>
+            t("lateStart", {
+              asset: repeated > 1 ? `${name} (${repeated}×)` : name,
+              date: formatDateOnly(date, language),
+            }),
+          ),
+          ...(unpriced.length > 0 ? [t("resultUnpriced", { assets: unpriced.join(", ") })] : []),
+          ...(unrecorded.length > 0 ? [t("resultUnrecorded", { assets: unrecorded.join(", ") })] : []),
+        ]
+      : []),
+    ...(estimated.length > 0 ? [t("estimatedSeries", { assets: estimated.join(", ") })] : []),
+  ];
+  const gaps = missing.flatMap((reason, i) =>
+    reason === null ? [] : [`${formatDateOnly(dates[i], language)} · ${reason}`],
+  );
   return (
-    <Section title={title}>
+    <Section
+      title={title}
+      trailing={
+        !hidden && !blocked && !pending && count > 0 ? (
+          <ChartNotes notes={notes} gaps={gaps} gapsTitle={t(bridged ? "seriesBridged" : "seriesMissing")} />
+        ) : undefined
+      }
+    >
       <PageTabs
         label={t("performanceTab")}
         value={metric}
@@ -301,31 +362,13 @@ function Trend({ data }: { data: InvestmentPeriod }) {
       />
       {hidden ? (
         "••••"
-      ) : incomparable(data, metric) ? (
+      ) : blocked ? (
         <p>{t("partialView")}</p>
-      ) : samples.some((sample) => sample.isPending) ? (
+      ) : pending ? (
         <Skeleton active />
       ) : (
         <>
-          {known.length >= 2 ? (
-            <p>{t("sampledView")}</p>
-          ) : (
-            !samples.some((sample) => sample.isError) && <p>{t("seriesGap")}</p>
-          )}
-          {metric === "yield" &&
-            lateStarts(data).map(({ key, name, date, count: repeated }) => (
-              <p key={key}>
-                {t("lateStart", {
-                  asset: repeated > 1 ? `${name} (${repeated}×)` : name,
-                  date: formatDateOnly(date, language),
-                })}
-              </p>
-            ))}
-          {metric === "yield" && unpriced.length > 0 && <p>{t("resultUnpriced", { assets: unpriced.join(", ") })}</p>}
-          {metric === "yield" && unrecorded.length > 0 && (
-            <p>{t("resultUnrecorded", { assets: unrecorded.join(", ") })}</p>
-          )}
-          {estimated.length > 0 && <p>{t("estimatedSeries", { assets: estimated.join(", ") })}</p>}
+          {known.length < 2 && !samples.some((sample) => sample.isError) && <p>{t("seriesGap")}</p>}
           {count > 0 && (
             <LinePlot
               dates={dates}
@@ -341,20 +384,6 @@ function Trend({ data }: { data: InvestmentPeriod }) {
                 )
               }
             />
-          )}
-          {missing.some((reason) => reason !== null) && (
-            <>
-              <p>{t(bridged ? "seriesBridged" : "seriesMissing")}</p>
-              <ul>
-                {missing.map((reason, i) =>
-                  reason !== null ? (
-                    <li key={dates[i]}>
-                      {formatDateOnly(dates[i], language)} · {reason}
-                    </li>
-                  ) : null,
-                )}
-              </ul>
-            </>
           )}
         </>
       )}

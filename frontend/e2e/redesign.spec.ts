@@ -39,6 +39,14 @@ for (const width of [1440, 390]) {
           path: info.outputPath((path || "hoje").replace("/", "-") + ".png"),
           fullPage: true,
         });
+        if (path === "investimentos/desempenho") {
+          await page.getByRole("button", { name: /^Sobre este gráfico/ }).click();
+          const notes = page.locator(".investment-hint-content");
+          await expect(notes).toBeVisible();
+          await expect(notes).toHaveCSS("white-space", "normal");
+          await page.keyboard.press("Escape");
+          await expect(notes).not.toBeVisible();
+        }
         if (path === "investimentos") {
           await page.getByRole("button", { name: "Adicionar", exact: true }).click();
           const dialog = page.getByRole("dialog", { name: "Adicionar" });

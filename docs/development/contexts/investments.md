@@ -583,8 +583,8 @@ Performance reads up to eight additional period snapshots with the same
 opening date and different closing dates through the portfolio query cache.
 The plot uses `end_value` or cumulative `yield`. A sample with
 an unavailable position still held, or whose request failed, has no point: a dashed line
-joins the known points around it. Each such date is listed with the assets that
-had no value, or as not loaded.
+joins the known points around it. Each such date is listed, in the chart's notes,
+with the assets that had no value, or as not loaded.
 An unbounded start or a single day has no series comparison. An unavailable
 position still held at the closing date disables the plot. A position first
 valued after the opening day (`partial_start`) does not: a note under the yield
@@ -593,7 +593,8 @@ with an unknown result, worth zero since: a note names it as left out of the
 yield, and why. A sold one that lacks only a date's exchange rate leaves that
 date without a yield point; at the closing date it disables the yield plot, not
 the balance. Any of them disables the weight change in allocation. Another note names
-the assets with `estimated` values. The change panel shows net contributions and
+the assets with `estimated` values. These notes and the dates without a
+point open from an icon in the section header, a warning when there is any. The change panel shows net contributions and
 yield as signed amounts. The rate comes from the server. The operations
 list filters workspace records by their own date and opens the existing drawer.
 
