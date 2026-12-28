@@ -509,3 +509,29 @@ func TestPositionYieldUsesThePurchaseWhenARedemptionWasNotSent(t *testing.T) {
 		t.Fatalf("got %+v, want a gain between 1.00 and 1.28", got)
 	}
 }
+
+// Purchases older than the provider's window are missing: what they bought is
+// not yield. Bonus shares are.
+func TestPositionYieldDoesNotCountUnsentPurchasesAsYield(t *testing.T) {
+	f := newLedgerFixture(t)
+	for _, tc := range []struct{ held, reason string }{
+		{"1000", investments.YieldReasonIncompleteHistory},
+		{"110", ""},
+		{"100", ""},
+	} {
+		holding := equity(tc.held)
+		code := "HELD" + tc.held
+		holding.ExternalID, holding.Code = code, &code
+		id := f.addHolding(holding)
+		f.addMovement(id, "inflow", "10000", "100", day(1))
+		f.recordQuote(holding, "2026-09-19T12:00:00Z", decRef(tc.held).Mul(*decRef("100")).String())
+		result, err := investments.PositionYield(f.ctx, f.conn, id, nil, day(20))
+		if tc.reason != "" {
+			if reason := f.yieldReason(id); reason != tc.reason {
+				t.Errorf("%s held: reason = %q, want %q", tc.held, reason, tc.reason)
+			}
+		} else if err != nil {
+			t.Errorf("%s held: %+v, %v", tc.held, result, err)
+		}
+	}
+}

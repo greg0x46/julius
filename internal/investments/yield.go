@@ -414,10 +414,33 @@ func newSyncedSeries(holding SyncedHolding, quotes []AssetQuote, movements []syn
 			break
 		}
 	}
+	if s.heldBeforePurchases(boughtQty, holding.isFixedIncome()) {
+		s.complete = false
+	}
 	if holding.isFixedIncome() {
 		s.usePurchasePrice()
 	}
 	return s, nil
+}
+
+// heldBeforePurchases tells that units were held before the first purchase
+// sent, so earlier purchases are missing and counting from zero would report
+// them as yield. Bonus shares also add units without a purchase, hence the
+// slack; fixed income only accrues a few.
+func (s *syncedSeries) heldBeforePurchases(boughtQty decimal.Decimal, fixedIncome bool) bool {
+	if !s.quantityKnown || s.firstInflow == nil || !boughtQty.IsPositive() {
+		return false
+	}
+	for _, event := range s.events {
+		if event.inflow && !event.income && event.quantity.IsZero() {
+			return false // the units it bought are unknown
+		}
+	}
+	slack := decimal.New(20, -2)
+	if fixedIncome {
+		slack = decimal.New(1, -2)
+	}
+	return s.quantityAt(s.firstInflow.AddDate(0, 0, -1)).GreaterThan(boughtQty.Mul(slack))
 }
 
 // lastDay is later than any quote.

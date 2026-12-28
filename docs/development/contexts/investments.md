@@ -506,7 +506,11 @@ The legacy `/api/investments` and `/yield` endpoints are untouched.
   price both ends (`history_complete: false`, `invested` null).
   Its `closed_as_of_to` is still set when the quantity is known to be zero, so
   the closed filter can hide it; it stays out of every sum either way. An
-  unknown quantity says nothing and leaves it listed.
+  unknown quantity says nothing and leaves it listed. A synced holding's
+  history is incomplete when it sold more units than it bought, or when the units held
+  before its first purchase exceed 20% of those bought (1% for fixed income): below
+  that they pass for bonus shares. A split without a movement looks the same and also
+  leaves the yield since inception unavailable.
 - **Costs and taxes.** Counted once: a manual position's purchase fees and
   taxes are inside its contributions and a sale's are netted from its
   withdrawals, so `costs` (the fees and taxes of the period's manual operations)
