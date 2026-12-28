@@ -23,7 +23,7 @@ for (const width of [1440, 390]) {
         await page.waitForLoadState("networkidle");
         await expect(page.locator(".money").first()).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-        const panels = page.locator("main .section, main .list-toolbar, main .analysis-grid");
+        const panels = page.locator("main .section, main .list-toolbar");
         for (const panel of await panels.all()) {
           const box = await panel.boundingBox();
           if (box) {
@@ -32,8 +32,8 @@ for (const width of [1440, 390]) {
           }
         }
         if (path === "analise") {
-          await expect(page.locator(".analysis-select")).toBeVisible();
-          await expect(page.locator(".analysis-grid")).toBeInViewport();
+          await expect(page.locator(".category-breakdown-list .category-change").first()).toBeVisible();
+          await expect(page.locator(".category-breakdown")).toBeInViewport();
         }
         await page.screenshot({
           path: info.outputPath((path || "hoje").replace("/", "-") + ".png"),

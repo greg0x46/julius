@@ -32,5 +32,5 @@ export const categoryPalette = [
 
 /** "Sem categoria": a neutral, not a hue — it is the absence of a category. */
 export const uncategorizedColor = "#898781";
-/** "Outras": the folded tail of the list, lighter than any single category. */
+/** Categories past the palette: one shared neutral, lighter than any single category. */
 export const otherCategoriesColor = "#c3c7ce";

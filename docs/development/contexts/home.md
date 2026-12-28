@@ -10,7 +10,7 @@ Today (`/` or `/hoje`) uses the current month in the configured time zone.
 The summary shows daily allowance, cash now and the month-end projection.
 The chart, alert, upcoming payments, recent transactions, goal, wealth and
 obligations share this screen. Analysis (`/analise`) owns the period picker,
-period totals, category breakdown and transaction preview. Its chart and
+period totals, category breakdown and its change since the previous period. Its chart and
 alert follow that window. Category links open the filtered ledger.
 
 The first three figures read the backend
@@ -154,8 +154,7 @@ Privacy mode removes the chart and date inspector.
 
 - `CashActivity` lists pending negative timeline entries. Card purchases
   and refunds share one net bill per due date. Recent activity requests four
-  rows for the last 30 calendar days. Analysis requests six matching rows.
-  Both link to the ledger with the corresponding filters.
+  rows for the last 30 calendar days and links to the ledger with the same filters.
 - `simulateExpense` subtracts a single payment from current cash and every
   remaining daily close. It recomputes the lowest close, month-end balance
   and daily limit without changing the cached timeline or making a write.
@@ -220,7 +219,29 @@ Privacy mode removes the chart and date inspector.
   plot. The chart includes scenarios explicitly activated through Settings →
   Scenarios; there is no separate simulation comparison in this view.
 - `SpendingByCategoryCard` — spending by category, read from
-  `GET /api/transactions/category-breakdown` (Transactions context).
+  `GET /api/transactions/category-breakdown` (Transactions context). It lists
+  every category, without a folded tail; past the palette they share a neutral.
+  Each row and the donut total also show the change since the previous period
+  (`useCategoryComparison`, `presentation/categoryChanges.ts`; exact decimals
+  over two more category-breakdown reads). A category move under 5% reads "≈",
+  one without a previous amount "nova", and one with no amount left is listed
+  last at zero. The arrow is green
+  when the move helps (less spent, more received) and amber otherwise; rows add
+  the percentage. The previous amount is a tooltip, or inline on a narrow card.
+  A period in progress is compared up to today with the same stretch of the
+  previous one, although the listed amounts cover the whole period. There is no
+  change column for the whole period or one that has not started. The change is
+  unknown and reads "–", with the reason above the list, when the records
+  (`/api/timeline/range`) start after the previous period does, when a rate is
+  missing, or when a read fails or arrives in another currency (with a retry).
+  A listed category with nothing dated up to the cut reads "–" too. An empty
+  previous period inside the history is a real zero. Up to three quiet days at
+  its start still count as covered. The history start is the oldest transaction
+  of any account: an account connected later has no earlier records, so its
+  categories can read as "nova" or as an increase. With
+  payment-date reporting, card purchases count on the bill's due date, so a due
+  date that falls on different days of the two months can swing a comparison in
+  progress until both bills are inside it.
 - `NetWorthSummaryCard` — link to `/patrimonio`: latest wealth (cash plus
   investments) in the response's currency and a sparkline plus the exact change
   since the oldest valued day in the last 30 days

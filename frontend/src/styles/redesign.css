@@ -439,26 +439,86 @@ button.figure-row,
 .insights .figure-row > span:last-child {
   text-align: end;
 }
-.analysis-grid {
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: minmax(0, 1fr);
-}
-.analysis-grid > .section {
+.analysis-categories > .section {
   container: category-area / inline-size;
 }
-.analysis-select {
-  background: var(--color-surface);
-  color: var(--color-text);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  width: 100%;
-  padding: var(--space-2);
-  font: inherit;
+.category-comparison-note {
+  margin-bottom: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--fs-caption);
 }
-@media (min-width: 64.01rem) {
-  .analysis-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.category-change {
+  color: var(--color-text-secondary);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.category-change small {
+  font-size: inherit;
+}
+.category-change:is([data-kind="up"], [data-kind="down"], [data-kind="new"]) {
+  color: var(--color-text);
+}
+.category-change-symbol[data-tone="good"] {
+  color: var(--color-success);
+}
+.category-change-symbol[data-tone="watch"] {
+  color: var(--color-warning-text);
+}
+.category-change-percent {
+  color: var(--color-text-secondary);
+}
+.category-change-percent::before {
+  content: "(";
+}
+.category-change-percent::after {
+  content: ")";
+}
+/* The centre ignores the pointer; its tooltip needs it. */
+.category-donut-total .category-change {
+  pointer-events: auto;
+}
+.category-donut-total .category-change small {
+  display: none;
+}
+/* Narrow: the change sits under the name, with the previous amount in sight. */
+.category-breakdown-list .category-change {
+  grid-column: 2 / -1;
+}
+.category-breakdown-list .category-change small {
+  color: var(--color-text-secondary);
+}
+.category-breakdown-list .category-change small::before {
+  content: "\a0· ";
+}
+.category-breakdown-list li[data-gone="true"] :is(.category-breakdown-name, .category-breakdown-amount) {
+  color: var(--color-text-secondary);
+}
+/* Wide: a column of its own; the previous amount moves to the tooltip. */
+@container category-area (min-width: 50rem) {
+  [data-compared] .category-breakdown-list a {
+    grid-template-columns: 0.625rem minmax(0, 1fr) auto 11rem;
+  }
+  .category-breakdown-list .category-change {
+    grid-column: auto;
+    font-size: var(--fs-body);
+    text-align: end;
+    white-space: nowrap;
+  }
+  .category-change-percent {
+    display: inline-block;
+    min-width: 3.5rem;
+    font-size: var(--fs-caption);
+  }
+  .category-change-percent::before,
+  .category-change-percent::after {
+    content: none;
+  }
+  .category-breakdown-list .category-change small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 .transaction-summary-line .transaction-summary-figure,

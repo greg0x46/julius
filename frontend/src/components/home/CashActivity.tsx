@@ -1,5 +1,4 @@
 import type { TransactionFilters } from "../../api/contracts";
-import type { ReactNode } from "react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "../../i18n/context";
@@ -112,27 +111,23 @@ export function Recent() {
   return <ActivityList title={t("recentView")} filters={filters} limit={4} />;
 }
 
-export function ActivityList({
+function ActivityList({
   title,
   filters,
   limit,
-  children,
 }: {
   title: string;
   filters: TransactionFilters;
   limit: number;
-  children?: ReactNode;
 }) {
   const { t, language } = useTranslation();
   const timezone = useTimezone();
   const query = useTransactions(filters, "none", 1, limit);
-  const scope = filters.date_from ? filters : { ...filters, period: "all" };
   return (
     <Section
       title={title}
-      trailing={<Link to={`/transacoes?${filtersToSearchParams(scope)}`}>{t("viewTransactions")}</Link>}
+      trailing={<Link to={`/transacoes?${filtersToSearchParams(filters)}`}>{t("viewTransactions")}</Link>}
     >
-      {children}
       {query.isPending ? (
         <Skeleton active />
       ) : !query.data ? (
@@ -143,7 +138,7 @@ export function ActivityList({
         query.data.items.map((item) => {
           const money = item.effective_money;
           const params = filtersToSearchParams({
-            ...scope,
+            ...filters,
             description: item.description,
             account_ids: [item.account.id],
           });

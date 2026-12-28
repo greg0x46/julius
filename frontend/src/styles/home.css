@@ -715,8 +715,8 @@ a.home-tile.is-link:focus-visible {
   }
 }
 
-/* No inner scroll: the list is at most seven rows (six categories and the
-   folded "Outras"), so the page scrolls, never a box inside it. */
+/* No inner scroll: every category is listed and the page scrolls, never a box
+   inside it. */
 .category-breakdown-list {
   margin: var(--space-2) 0 0;
   padding: 0;

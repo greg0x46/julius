@@ -74,7 +74,7 @@ export function AnalysisPage() {
           <PeriodBalanceCard period={period} />
         </div>
         <div className="analysis-categories">
-          <SpendingByCategoryCard key={period.from + "-" + period.to} period={period} inspect />
+          <SpendingByCategoryCard key={period.from + "-" + period.to} period={period} />
         </div>
         <NegativeBalanceAlert period={period} />
         <ProjectionSummaryCard period={period} analysis />
