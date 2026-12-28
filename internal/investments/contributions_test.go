@@ -189,3 +189,13 @@ func TestValueFlowsCountPositionsThePeriodOmits(t *testing.T) {
 		t.Fatalf("flows = %+v, %v", flows, err)
 	}
 }
+
+// Living off the dividends does not undo the deposits.
+func TestNetContributionsLeaveIncomeOut(t *testing.T) {
+	f := newLedgerFixture(t)
+	id := f.addHolding(equity("10"))
+	f.addMovement(id, "inflow", "1000", "10", day(5))
+	f.addMovement(id, "outflow", "800", "", day(8))
+	f.exec(`UPDATE financial_investment_transactions SET movement_type = 'DIVIDEND' WHERE direction = 'outflow'`)
+	sameDecimal(t, "net", f.netContributions(dayRef(3), day(20), day(2)).Net, "1000")
+}

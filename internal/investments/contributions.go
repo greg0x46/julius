@@ -220,9 +220,9 @@ type NetContributions struct {
 }
 
 // NetContributions sums the flows after `after`, in BRL. Unlike the totals of
-// the period it needs no price: a flow dated before the first price counts.
+// the period it needs no price: a flow dated before the first price counts,
 // and so do those of positions the period leaves out. Opening balances are not
-// contributions.
+// contributions, nor is income a withdrawal.
 func (p Portfolio) NetContributions(ctx context.Context, valued *valuation.Valuation, after time.Time) (NetContributions, error) {
 	result := NetContributions{}
 	held := func(day time.Time) {
@@ -237,7 +237,7 @@ func (p Portfolio) NetContributions(ctx context.Context, valued *valuation.Valua
 		}
 		for _, flow := range position.knownFlows {
 			held(flow.day)
-			if flow.opening || !flow.day.After(after) {
+			if flow.opening || flow.income || !flow.day.After(after) {
 				continue
 			}
 			moved = true

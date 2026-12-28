@@ -131,7 +131,7 @@ and its projected value assumes no new contributions.
   12 months back from today. The months counted include the one of the first
   known capital. Moving money between positions nets out, and a flow counts even
   if no price covers its day. An `initial_balance` is capital already held, not a
-  contribution. Positions sold and no longer listed count too. Zero for a net
+  contribution. Dividends, interest, fees and taxes of a synced holding are not withdrawals. Positions sold and no longer listed count too. Zero for a net
   withdrawal, never negative; null under 30 days of capital.
   `average_contribution_partial` flags a holding whose movements are incomplete
   (`HistoryComplete` false) or a flow without an exchange rate.
