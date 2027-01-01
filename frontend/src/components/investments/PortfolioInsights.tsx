@@ -10,7 +10,7 @@ import { getInvestmentPeriod } from "../../api/investmentPortfolio";
 import { queryKeys } from "../../api/queryKeys";
 import { useTranslation } from "../../i18n/context";
 import { calendar } from "../../presentation/calendar";
-import { categoryPalette } from "../../presentation/chartColors";
+import { categoryColor } from "../../presentation/chartColors";
 import { formatDayMonth, formatDateOnly } from "../../presentation/dates";
 import { compareDecimals, isPositiveDecimal, portfolioRatio, subtractDecimals } from "../../presentation/decimal";
 import {
@@ -33,10 +33,6 @@ type Props = {
   operations: InvestmentOperation[];
   open: (scope: InvestmentAccountsScope) => void;
 };
-
-function color(index: number) {
-  return categoryPalette[index % categoryPalette.length];
-}
 
 export function Composition({
   data,
@@ -62,7 +58,7 @@ export function Composition({
               (group, i) =>
                 group.share &&
                 isPositiveDecimal(group.share) && (
-                  <span key={group.key} style={{ flex: group.share, background: color(i) }} />
+                  <span key={group.key} style={{ flex: group.share, background: categoryColor(i) }} />
                 ),
             )}
           </div>
@@ -70,7 +66,7 @@ export function Composition({
         <div className="legend">
           {groups.map((group, i) => (
             <span key={group.key}>
-              <i style={{ background: color(i) }} />
+              <i style={{ background: categoryColor(i) }} />
               {name(group)} · {group.share ? formatRatioPercent(group.share, { language }) : "—"}
             </span>
           ))}
@@ -79,7 +75,7 @@ export function Composition({
     );
   const stops = groups.map((group, i) => {
     const start = groups.slice(0, i).reduce((sum, g) => sum + Number(g.share), 0);
-    return `${color(i)} ${start}turn ${start + Number(group.share)}turn`;
+    return `${categoryColor(i)} ${start}turn ${start + Number(group.share)}turn`;
   });
   return (
     <>
@@ -103,7 +99,7 @@ export function Composition({
           onClick={() => select(group.key)}
         >
           <span>
-            <i style={{ background: color(i) }} />
+            <i style={{ background: categoryColor(i) }} />
             {name(group)}
             <small>
               <Money value={group.totals.end_value} tone="balance" />

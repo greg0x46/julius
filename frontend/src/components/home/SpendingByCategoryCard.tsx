@@ -12,7 +12,7 @@ import { reportingLabel } from "../../presentation/reporting";
 import type { CategoryBreakdown, CategoryDirection, CategorySpendingItem } from "../../api/contracts";
 import { useCategoryBreakdown } from "../../hooks/useCategoryBreakdown";
 import type { Period } from "../../hooks/usePeriod";
-import { categoryPalette, otherCategoriesColor, uncategorizedColor } from "../../presentation/chartColors";
+import { categoryColor, uncategorizedColor } from "../../presentation/chartColors";
 import { compareDecimals, isZeroDecimal, portfolioRatio } from "../../presentation/decimal";
 import { formatReportMoney } from "../../presentation/money";
 import { UnavailableState } from "../AsyncState";
@@ -49,10 +49,9 @@ interface Slice {
 
 /**
  * Every category, biggest first. Colours follow that order (see
- * `categoryPalette`, which keeps the income/expense green and red out of it);
- * past the palette they share one neutral instead of repeating a hue, and the
- * list names each one. "Sem categoria" is its own neutral: it is the absence
- * of a category, not one more.
+ * `categoryColor`, which keeps the income/expense green and red out of it).
+ * "Sem categoria" is the only neutral: it is the absence of a category, not
+ * one more.
  */
 function toSlices(items: CategorySpendingItem[], language: Language, total: string): Slice[] {
   let nextColor = 0;
@@ -63,7 +62,7 @@ function toSlices(items: CategorySpendingItem[], language: Language, total: stri
       name: item.category_id === null ? translate(language, "uncategorized") : item.category_name,
       amount: item.amount,
       value: Number(portfolioRatio(item.amount, total)),
-      color: item.category_id === null ? uncategorizedColor : (categoryPalette[nextColor++] ?? otherCategoriesColor),
+      color: item.category_id === null ? uncategorizedColor : categoryColor(nextColor++),
       item,
     }));
 }

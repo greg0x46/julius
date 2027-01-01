@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import * as categoryHook from "../../hooks/useCategoryBreakdown";
+import { uncategorizedColor } from "../../presentation/chartColors";
 import { SpendingByCategoryCard } from "./SpendingByCategoryCard";
 
 vi.mock("../../hooks/useCategoryBreakdown");
@@ -20,4 +21,19 @@ it("replaces the category chart and zero state when FX coverage is missing", () 
   expect(card.getByText("Saídas (EUR)")).toBeInTheDocument();
   expect(card.queryByText("R$ 0,00")).not.toBeInTheDocument();
   expect(card.queryByText("Nenhuma saída neste período.")).not.toBeInTheDocument();
+});
+
+it("gives every category its own colour and keeps the neutral for the uncategorized", () => {
+  const items = Array.from({ length: 41 }, (_, index) => ({
+    category_id: index === 40 ? null : `c${index}`, category_name: `Categoria ${index}`, amount: `${100 - index}.00`,
+  }));
+  vi.mocked(categoryHook.useCategoryBreakdown).mockReturnValue({
+    data: { month: null, classification: "outflow", currency_code: "BRL", total: "3280.00", items },
+    isLoading: false, error: null, refetch: vi.fn(),
+  } as unknown as ReturnType<typeof categoryHook.useCategoryBreakdown>);
+  const { container } = render(<MemoryRouter><SpendingByCategoryCard period={{ from: null, to: null }} /></MemoryRouter>);
+  const strokes = [...container.querySelectorAll("circle[stroke]")].map((circle) => circle.getAttribute("stroke"));
+  expect(strokes).toHaveLength(41);
+  expect(new Set(strokes).size).toBe(41);
+  expect(strokes.indexOf(uncategorizedColor)).toBe(40);
 });

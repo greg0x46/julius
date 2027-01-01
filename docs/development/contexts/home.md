@@ -220,7 +220,10 @@ Privacy mode removes the chart and date inspector.
   Scenarios; there is no separate simulation comparison in this view.
 - `SpendingByCategoryCard` — spending by category, read from
   `GET /api/transactions/category-breakdown` (Transactions context). It lists
-  every category, without a folded tail; past the palette they share a neutral.
+  every category, without a folded tail; each has its
+  own color (`categoryColor`: a fixed palette, then generated ones chosen to
+  differ from those in use) and only
+  "Sem categoria" is neutral.
   Each row and the donut total also show the change since the previous period
   (`useCategoryComparison`, `presentation/categoryChanges.ts`; exact decimals
   over two more category-breakdown reads). A category move under 5% reads "≈",
