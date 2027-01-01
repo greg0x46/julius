@@ -32,6 +32,8 @@ for (const width of [1440, 390]) {
           }
         }
         if (path === "analise") {
+          // A complete month: the current one has no spending yet on its first days.
+          await page.getByRole("button", { name: "Mês anterior" }).click();
           await expect(page.locator(".category-breakdown-list .category-change").first()).toBeVisible();
           await expect(page.locator(".category-breakdown")).toBeInViewport();
         }

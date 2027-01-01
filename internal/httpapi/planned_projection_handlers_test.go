@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 )
 
 func TestPlannedTransactionRealizationSuppressesProjectionOverHTTP(t *testing.T) {
@@ -57,8 +58,8 @@ func TestPlannedTransactionRealizationSuppressesProjectionOverHTTP(t *testing.T)
 	}
 
 	resp = doJSON(t, http.MethodGet, fmt.Sprintf(
-		"%s/api/timeline?reference_date=2026-08-01&from=2026-01-01&to=2026-12-31&scenario_ids=%s",
-		srv.URL, scenarioID), nil)
+		"%s/api/timeline?reference_date=2026-08-01&from=2026-01-01&to=%s&scenario_ids=%s",
+		srv.URL, time.Now().AddDate(0, 0, 1).Format(time.DateOnly), scenarioID), nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("timeline status = %d, want 200", resp.StatusCode)
 	}
