@@ -110,7 +110,6 @@ func TestSecurityHeadersKeepStricterOAuthAndMCPPolicy(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{"GET", "/oauth/authorize"},
 		{"POST", "/oauth/token"},
-		{"GET", "/oauth/write"},
 		{"GET", "/.well-known/oauth-authorization-server"},
 		{"GET", "/.well-known/oauth-protected-resource/mcp"},
 		{"POST", "/mcp"},

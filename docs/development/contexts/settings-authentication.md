@@ -281,20 +281,19 @@ and the authentication preference is checked before every OAuth request.
 | Method / route | Behavior |
 |---|---|
 | GET /.well-known/oauth-protected-resource[/mcp] | RFC 9728 metadata, exact public `/mcp` resource, authorization server and supported scope |
-| GET /.well-known/oauth-authorization-server | RFC 8414 issuer/endpoints, code grant, S256 PKCE, public-client authentication and scopes |
+| GET /.well-known/oauth-authorization-server | RFC 8414 issuer/endpoints, code and refresh grants, S256 PKCE, public-client authentication and scopes |
 | POST /oauth/register | RFC 7591 public-client registration; random opaque ID, name and exact HTTPS/loopback redirect URIs |
 | GET /oauth/authorize | Validates client, exact redirect, resource, scope and S256 challenge; renders owner consent |
 | POST /oauth/authorize | Checks bound cookie and Origin; explicit denial or fresh owner credentials plus explicit approval; redirects code/error with state and issuer |
-| POST /oauth/token | Form-encoded code exchange; consumes code atomically and validates client, redirect, resource, PKCE and owner revision |
-| GET/POST /oauth/write | Immutable write preview and one-time owner approval/denial; fresh credentials, Origin and browser CSRF binding (one cookie per request, so several pages can be open) |
-| POST /oauth/revoke | Form-encoded client ID/token; idempotent revocation of the connection belonging to that client/token |
+| POST /oauth/token | Form-encoded code exchange (consumes the code atomically and validates client, redirect, resource, PKCE and owner revision) and `refresh_token` renewal with rotation |
+| POST /oauth/revoke | Form-encoded client ID/token; accepts an access or refresh token; idempotent revocation of the connection belonging to that client/token |
 
 Migration `0007_mcp_oauth` adds `oauth_clients` and `oauth_grants` on both
 dialects. These tables start empty when converting legacy databases. Client IDs
 are opaque text. Grant hashes identify consent requests, authorization codes
 and access tokens; grant rows contain client, redirect, resource, scope, PKCE
 challenge, state, CSRF hash, owner revision and expiry. SQLite stores UTC text
-expiry; Postgres uses `TIMESTAMPTZ`. Expired grants are pruned on authorization.
+expiry; Postgres uses `TIMESTAMPTZ`. Expired grants are pruned on authorization and renewal.
 `auth.Store.VerifyOwner` checks fresh credentials without issuing a browser
 session. Code/token insertion compares the verified owner revision to prevent
 password-reset races; reads also require the current revision. Browser logout
@@ -303,8 +302,8 @@ has no effect on OAuth tokens; password changes/resets revoke all of them.
 `mcp:access` covers the transport and read-only tools. Optional `mcp:write`
 requires `mcp:access` too; scope order is accepted and normalized. Optional
 `mcp:operations` additionally requires `mcp:write`, authorizing guarded network
-requests explicitly disclosed on consent, without a new financial approval. Read-only
-grants cannot prepare or inspect writes. Each write needs its own owner approval. Existing grants also permit these reads; consent now explicitly
+requests explicitly disclosed on consent. Read-only
+grants can never write. Writes apply immediately, without an approval per change. Existing grants also permit these reads; consent now explicitly
 discloses financial access and explicit hypothetical selection. Unknown requested
 scopes are rejected. Consent offers the requested tier and lower ones, defaulting
 to read-only (the owner can grant less than requested; the selection persists
@@ -312,11 +311,48 @@ through credential errors). A receiving middleware rechecks, on every tool call,
 the MCP and browser-auth flags, token expiry/revision, connection revocation and
 the current scope narrowed to the token scope; tools enforce their own scope from
 that fresh identity. Consent requests and codes last
-five minutes; access tokens last one hour without idle refresh. Only hashes of
+five minutes; access tokens last one hour and are renewed with refresh tokens
+([below](#refresh-tokens)). Only hashes of
 random 32-byte credentials reach storage. Code and consent consumption are
 single-use under concurrent requests. Tokens are bound to the exact configured
 public origin plus `/mcp`; both authorization and token requests require this
 resource. No secret from settings is involved in issuance.
+
+#### Refresh tokens
+
+`internal/mcp/refresh.go` issues a refresh token with every access token.
+Migration `0014_mcp_direct_writes` adds `oauth_refresh_tokens`: the token hash,
+its authorization (which carries the client), resource, parent token, access
+token hash and the creation, expiry, rotation, use and retirement instants.
+
+- A connection lasts 90 days without a renewal (`connectionLifetime`). The code
+  exchange and every renewal set `mcp_authorizations.expires_at` to 90 days
+  ahead; there is no maximum age. Access-token use alone does not extend it, but
+  a client in use renews hourly. Until the code is exchanged the authorization
+  expires in 65 minutes.
+- Renewal locks the live authorization (not revoked or expired, current owner
+  revision), rotates the token and issues a new pair in one transaction.
+- The new scope is the connection's current one, so a reduction in settings
+  applies and nothing exceeds the approved scope. A requested `scope` can only
+  narrow it; one above the approved scope is `invalid_scope`.
+- Presenting a rotated token again revokes the connection and logs
+  `oauth.refresh.reused`, except in two cases. Within 30 seconds
+  (`refreshGrace`) it is taken as processes renewing together, and each gets its
+  own chain. Later, while no successor was ever used (`used_at`, set by the
+  first authenticated request or renewal), it is taken as a lost response: the
+  unused successors are retired and their access tokens deleted. A retired token
+  that shows up afterwards counts as reuse.
+- A wrong client or resource is refused without rotating or revoking anything.
+  `resource` may be omitted; the bound one applies.
+
+The same migration revokes every connection approved for writing before it, even
+one later reduced to read, and deletes open consent requests: they promised an
+approval per change. Read-only connections continue until their token expires,
+then need a new authorization because they have no refresh token.
+
+Tests: `internal/mcp/refresh_test.go` and
+`internal/db/mcp_direct_writes_migration_test.go`, on both dialects.
+
 
 The server-rendered Portuguese consent page (`consent.go`) shows escaped,
 unverified client name, client ID, redirect, resource and scope. It requires
@@ -335,9 +371,9 @@ OAuth protocol errors use OAuth JSON or a validated redirect, not REST Problems.
 
 Supported registration is RFC 7591 DCR only. Client ID Metadata Documents are
 not supported and their discovery flag is false. Only public clients using
-`none` authentication are supported; no refresh token is issued (registration
-accepts `refresh_token` in `grant_types` but registers only `authorization_code`),
-no implicit/password grant,
+`none` authentication are supported. Registration always records
+`authorization_code` and `refresh_token`, also when only the first is sent. There
+is no implicit/password grant,
 OIDC, device flow, registration-management API or browser CORS. Redirect URIs
 must match exactly, including loopback ports; HTTPS is required except HTTP
 loopback redirects. Deployment requires a valid HTTPS public origin outside
@@ -347,7 +383,7 @@ for client setup and synthetic dev validation.
 OAuth routes have a per-instance 120/minute global limit and 16 KiB bodies;
 `POST /oauth/register` has its own 20/minute bucket instead, so registration
 spam cannot starve the other routes (and the shared one cannot starve it).
-Owner credential verification (consent and write approval share it) has a
+Owner credential verification on the consent page has a
 budget of five *failed* checks per minute per instance, checked first and
 spent only by failures, plus one concurrent KDF; the residual lockout
 trade-off is the one described for login above. Registration is capped at
@@ -523,87 +559,68 @@ reconciliation, pagination, output bounds and sanitized storage failures.
 Selection and missing-FX tests run on both database dialects.
 
 
-### Financial write approval
+### Financial writes
 
-`internal/mcp/writes.go` registers forty-one preparation tools plus `get_write_result`;
-[MCP financial writes](../mcp-tools.md#financial-writes) lists exact tool
-names, body fields, bounds and synthetic dev validation. `internal/httpapi/mcp_writes.go`
-validates allowlisted operations, captures before-state, installment identifiers
-and financial links/amounts, and calls existing ledger/automation/category paths.
-`internal/httpapi/mcp_planning_writes.go` adds goal, standalone scenario/planned
-transaction and recurring commitment validation/snapshots, reusing their existing
-request conversions and domain flows. Scenario updates rename only. Planned
-transactions carry an explicit parent `scenario_id`; parent kind and child
-ownership are checked on preview/application. Goal progress and realized totals
-remain derived; standalone selection stays explicit.
-Ignore/delete previews include all own-account transfer participants and their
-native amounts and before-state: removing a transfer relationship preserves the
-counterpart entries but changes which reporting decisions apply.
-Tool input schemas reuse the corresponding REST DTO fields; decimal amounts
-are strings. Raw JSON result fields have explicit unconstrained JSON schemas,
-not byte-array schemas. Unknown operations/fields are rejected.
+`internal/mcp/writes.go` registers forty-one write tools, which apply on the
+call; [MCP financial writes](../mcp-tools.md#financial-writes) lists exact tool
+names, body fields, bounds and synthetic dev validation. There is no approval per
+change and no setting for one.
 
-Every mutation returns an immutable preview and an unguessable approval URL,
-bound to the exact originating write-scoped token. Only the browser's same-origin,
-CSRF-bound POST with fresh owner credentials can execute it. Client-supplied
-approval flags or prompts cannot grant approval. Original token and current
-connection scope, resource, expiry, revocation and owner revision are rechecked when viewing the preview and before application.
-Runtime disable and open mode also block pending actions, including after the
-owner credential check. The Portuguese server-rendered page reuses
-consent styles/accessibility, escapes client content, displays requested/current
-values and affected IDs/count, and discloses cleanup and reporting effects.
+`httpapi.ApplyMCPWrite` (`internal/httpapi/mcp_apply.go`) runs every write:
 
-Approval executes once while holding the per-instance action mutex; duplicate
-POSTs/polls return the retained result. Terminal states are applied/denied/failed;
-503 results can be indeterminate after a committed write/read-back failure, so
-inspect data and reuse the persistent manual-creation key. At most 100 actions
-are retained. Pending actions expire in five minutes; execution outcomes in ten.
-Restart loses pending approvals/results, so request another preview; persistent
-creation idempotency survives. Multiple replicas need request affinity.
+1. If the request's idempotency key already has a receipt, check that the token
+   may still write and return that outcome, or refuse different arguments.
+2. `PreviewMCPWrite` validates the allowlisted operation and captures the
+   previous data, installment identifiers and financial links/amounts.
+3. `ExecuteMCPWrite` opens one serializable transaction. In it: check that the
+   token may still write, look up the key again, check that the captured data is
+   current, run the mutation through the domain `*WithQuerier` functions and
+   store the receipt. Any failure rolls back all of it.
 
-Before-state changes invalidate approval. Installment categorization rechecks
-membership and every before-state inside the same serializable transaction as
-all decisions/events (100 identifiers maximum). No arbitrary batch or
-retroactive rule application is exposed. Scenario/planned-transaction deletion
-also rechecks its planning cascade and
-realization snapshots inside the deletion transaction, preserving real entries.
-Recurrence preview includes schedules, manual decisions and targeting rules; edits
-retain orphan cleanup and deletion refuses targeting reconcile actions.
-One-record manual/category/rule/goal/recurrence paths revalidate the preview before invoking their existing domain service boundaries.
-Read clients can discover schemas but cannot prepare, commit or read write results.
+The permission check inside the transaction covers token and connection scope,
+resource, expiry, revocation, owner revision, the MCP switch and open mode. A
+call that waited behind others is refused if its access was withdrawn meanwhile.
 
-Tests `internal/mcp/writes_test.go` and `internal/httpapi/mcp_writes_test.go`
-exercise real SDK/OAuth HTTP flows, both dialects, read-only/anonymous rejection,
-CSRF/Origin/credentials, denial/replay/concurrency, token binding/revocation,
-expiry, exact money, persistent creation retries/conflicts, soft deletion,
-manual/provider restrictions, categorization cascades, stale previews, rule
-and catalog management, and injected partial failures with full rollback.
+**Concurrency.** Each process applies one write at a time; the others wait
+within the 30-second request limit. Across processes sharing one Postgres,
+serializable isolation and the key's primary key decide: an aborted attempt
+(40001, 40P01 or a key taken first) wrote nothing and is retried up to five
+times, then reported as a conflict.
 
-Planning write contracts/authorization are covered by
-`internal/mcp/planning_writes_test.go` and
-`internal/httpapi/mcp_planning_writes_test.go`: all twelve tools, exact BRL money,
-goal/recurrence parity, explicit hypothetical timeline effects, invalid dates/IDs,
-stale cascades, parent ownership, anonymous/read-only rejection and destructive
-denial/replay. The OAuth consent disclosure names planning writes; each operation
-still requires a separate owner approval before application.
+**Idempotency.** All `create_*` tools and `adjust_manual_account` require
+`idempotency_key`, because repeating them could add a second record. Migration
+`0014_mcp_direct_writes` adds `mcp_write_idempotency`: owner, key, request hash,
+outcome and instant. Keys are per owner, shared by all connections, and have no
+expiry. REST keeps its own `manual_transaction_idempotency`. The other tools end
+in the same state, or fail, when repeated.
 
-Account and obligation preparation tools extend the same scoped approval lifecycle:
-manual accounts/full updates/adjustments, transfers/link removal, payable CRUD and
-payable transaction links. Consent and approval pages identify these operations,
-exact native/BRL values and cleanup/reporting consequences; provider settings and
-secrets remain unavailable. `httpapi/mcp_accounts_writes.go` reuses transaction-aware
-ledger/transaction/payable operations and rechecks the captured accounts, movements,
-plans and links in one serializable transaction. Updates require explicit account
-fields to prevent omitted values from silently resetting balance/currency/archive.
+**Errors.** Every failure is a tool error (`isError`) that says nothing was
+written. The exception is a commit whose answer was lost, which is reported as
+unconfirmed (503) with the advice to read the data first.
 
-`internal/mcp/accounts_writes_test.go` covers all ten tools, SDK schemas, anonymous
-and read-only rejection, owner credentials/Origin/CSRF, denial and approval replay.
-`internal/httpapi/mcp_accounts_writes_test.go` covers native precision, ownership,
-reporting exclusion/fees, payable direction/BRL eligibility, stale approvals,
-scoped unlinks, cleanup and injected failure rollback on both database dialects.
-Account/adjustment/transfer/payable creation has no persistent creation key: a fresh
-preparation plus approval means a new operation. Inspect Julius before preparing
-another after a lost result; same approval POST retries still execute once.
+`mcp_planning_writes.go`, `mcp_accounts_writes.go` and
+`mcp_investment_writes.go` hold the other families. Scenario updates rename only.
+Planned transactions carry an explicit parent `scenario_id`; parent kind and
+child ownership are checked. Goal progress and realized totals remain derived;
+standalone selection stays explicit. Ignoring or deleting returns all own-account
+transfer participants and their native amounts: removing a transfer relationship
+preserves the counterpart entries but changes which reporting decisions apply.
+Account updates require explicit fields, so an omitted value cannot reset
+balance, currency or archive. Installment categorization is limited to 100
+identifiers. No arbitrary batch or retroactive rule application is exposed;
+provider settings and secrets remain unavailable.
+
+Tool input schemas reuse the corresponding REST DTO fields; decimal amounts are
+strings. Raw JSON result fields have explicit unconstrained JSON schemas, not
+byte-array schemas. Unknown operations/fields are rejected.
+
+Tests, on both dialects unless noted: `internal/mcp/writes_test.go` covers every
+tool refusing read-only access, annotations, permission withdrawn while queued,
+rollback, replays and concurrency across two handlers. The `internal/mcp` and
+`internal/httpapi` `*_writes_test.go` files cover each family: exact money,
+provider ownership, cascades, conflicts, invalid input and injected failures.
+`TestMCPWriteUsesOneTransaction` (SQLite) pins the single transaction for every
+operation.
 
 ### Guarded operations
 
@@ -624,10 +641,11 @@ checks the same decrypted credentials as the worker and returns only a boolean.
 context used by the existing server. No settings write or arbitrary route is
 exposed. Automatic quote disabling preserves manual refresh eligibility.
 
-Request receipts use validated idempotency keys and exact token ownership;
+Request receipts use validated idempotency keys and belong to the connection, so
+they survive token renewal;
 matching retries return the original result even after completion, while changed
 arguments fail. A mutex serializes receipt creation, with at most 100 retained
-for one hour, excluding running work from expiry. Like write approvals, receipts
+for one hour, excluding running work from expiry. Receipts
 are process-local; restart/another instance requires inspecting durable history
 before retrying. Sync execution remains in the existing worker and returns
 queued IDs. Quote execution calls `quotes.RefreshNow` asynchronously with a
@@ -639,7 +657,7 @@ counts and do not expose upstream errors. History backfill remains separate.
 Setup, troubleshooting and synthetic dev steps: [MCP operational tools](../mcp-tools.md#operational-tools).
 `internal/mcp/operations_test.go` covers real OAuth grants, consent disclosure,
 read/write/operations scope separation, strict inputs, sanitized bounded history,
-ineligible/unavailable services, concurrent queue requests, token isolation,
+ineligible/unavailable services, concurrent queue requests, connection isolation,
 terminal retries, shared quote guards, upstream failure/deferral and shutdown.
 Sync integration coverage runs on SQLite and disposable Postgres.
 
@@ -713,7 +731,7 @@ always `error`.
 | `/mcp`, storage failure while checking settings or the token (503) | `oauth` | `rejected` |
 | `/mcp`, valid token (also when the scope is insufficient: 403) | `oauth` | `ok` |
 | `/mcp` 429 (concurrency), 403 (origin) or 403 (authentication disabled) | `none` | `not_required` |
-| `POST /oauth/authorize` or `POST /oauth/write`, wrong owner credentials | `none` | `rejected` |
+| `POST /oauth/authorize`, wrong owner credentials | `none` | `rejected` |
 | Every other OAuth route, including consent with correct credentials | `none` | `not_required` |
 
 **Routine noise.** A request is not logged when its status is below 400 and it
@@ -739,8 +757,9 @@ request line. A name outside this set is dropped (`httplog.eventLevels`).
 | `oauth.client.registered` | info | The client row was inserted (201) | `client_name`, `client_id_prefix` |
 | `oauth.consent.granted` | info | Owner credentials checked and the authorization code stored | `scope`, `client_name`, `client_id_prefix` |
 | `oauth.consent.denied` | info | The owner explicitly denied the pending request and it was consumed | `client_name`, `client_id_prefix` |
-| `oauth.credentials.rejected` | warn | Wrong owner credentials on the consent page or the write approval page | `reason=invalid_credentials`, `client_name`, `client_id_prefix` |
-| `oauth.token.revoked` | info | An access token row was actually deleted (an idempotent no-op is silent) | `client_name`, `client_id_prefix` |
+| `oauth.credentials.rejected` | warn | Wrong owner credentials on the consent page | `reason=invalid_credentials`, `client_name`, `client_id_prefix` |
+| `oauth.token.revoked` | info | The client revoked a live connection (an idempotent no-op is silent) | `client_name`, `client_id_prefix` |
+| `oauth.refresh.reused` | warn | A refresh token already replaced was used again and the connection was revoked | `client_name`, `client_id_prefix` |
 | `security.rate_limited` | warn | A limiter refused the request (429) | `limiter`, `reason` |
 | `security.invalid_origin` | warn | A state-changing request has a wrong `Origin` or missing `X-Julius-Request` | `reason` |
 
@@ -751,8 +770,7 @@ change), `auth_hashing_busy` (either), `oauth_requests`, `oauth_register`,
 `origin_null` (the header is exactly `null`; MCP and OAuth only) or, for REST
 only, `request_header_missing`. A wrong current password on
 `PUT /api/auth/password` is a 401 on the request line (session `ok`) without an
-event. The denial of a write approval (`/oauth/write`) and the approval itself
-have no event.
+event. MCP writes have no event of their own.
 
 ### Error catalog
 
@@ -806,7 +824,7 @@ with `["implicit"]` means the client asked for a grant Julius does not support.
 | 503 | `temporarily_unavailable` | `settings_unavailable` | Authentication setting unreadable |
 | 403 | `access_denied` | `authentication_disabled` | Open mode |
 
-#### Form parsing (POST `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/oauth/write`)
+#### Form parsing (POST `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`)
 
 | Status | `error_code` | `error_reason` | `invalid_field` | `invalid_values` | Cause |
 |---|---|---|---|---|---|
@@ -817,8 +835,8 @@ with `["implicit"]` means the client asked for a grant Julius does not support.
 
 Known parameter names (others are `other`): `client_id`, `redirect_uri`,
 `resource`, `scope`, `code_challenge`, `code_challenge_method`, `response_type`,
-`state`, `grant_type`, `code`, `code_verifier`, `client_secret`, `token`,
-`request`, `decision`, `email`, `password`.
+`state`, `grant_type`, `code`, `code_verifier`, `refresh_token`, `client_secret`,
+`token`, `token_type_hint`, `request`, `decision`, `email`, `password`.
 
 #### GET /oauth/authorize
 
@@ -871,7 +889,7 @@ once the pending request is loaded.
 | Status | `error_code` | `error_reason` | `invalid_field` | `invalid_values` | Cause |
 |---|---|---|---|---|---|
 | 400 | `invalid_request` | form parsing rows | | | See above |
-| 400 | `unsupported_grant_type` | `unsupported_grant_type` | `grant_type` | the type: the grant types listed for registration, or `other` | Not `authorization_code` |
+| 400 | `unsupported_grant_type` | `unsupported_grant_type` | `grant_type` | the type: the grant types listed for registration, or `other` | Neither `authorization_code` nor `refresh_token` |
 | 401 | `invalid_client` | `client_authentication_not_supported` | `authorization` | - | `Authorization` header present |
 | 401 | `invalid_client` | `client_authentication_not_supported` | `client_secret` | - | `client_secret` sent |
 | 400 | `invalid_grant` | `code_not_found_or_expired` | `code` | - | Unknown, expired or used code |
@@ -881,12 +899,24 @@ once the pending request is loaded.
 | 400 | `invalid_grant` | `redirect_uri_mismatch` | `redirect_uri` | - | Different from the authorization request |
 | 400 | `invalid_target` | `resource_mismatch` | `resource` | - | Not the public `/mcp` URL |
 | 400 | `invalid_grant` | `owner_revision_changed` | - | - | Password changed or reset since consent |
+| 400 | `invalid_grant` | `authorization_revoked` | - | - | Connection revoked or expired, or password changed; code exchange and renewal |
 | 503 | `temporarily_unavailable` | `db_error` | - | - | Storage failure |
 
 The code is consumed before the verifier, client, redirect and resource
 checks, so those failures also spend it. After the `code_verifier`,
 `client_id` and `redirect_uri` checks pass, `client_id_prefix` (not the name)
 is logged. Success is 200, no event.
+
+With `grant_type=refresh_token`:
+
+| Status | `error_code` | `error_reason` | `invalid_field` | Cause / event |
+|---|---|---|---|---|
+| 400 | `invalid_grant` | `refresh_token_not_found_or_expired` | `refresh_token` | Missing, unknown or expired |
+| 400 | `invalid_grant` | `client_id_mismatch` | `client_id` | Issued to another client |
+| 400 | `invalid_target` | `resource_mismatch` | `resource` | Another resource, or the public URL changed |
+| 400 | `invalid_scope` | as in `/oauth/authorize` | `scope` | Malformed scope |
+| 400 | `invalid_scope` | `scope_exceeds_approval` | `scope` | Above what the owner approved |
+| 400 | `invalid_grant` | `refresh_token_reused` | `refresh_token` | Already replaced; `oauth.refresh.reused`, connection revoked |
 
 #### POST /oauth/revoke
 
@@ -898,22 +928,7 @@ is logged. Success is 200, no event.
 | 503 | `temporarily_unavailable` | `db_error` | - | Storage failure |
 
 Success is 200 even if nothing was revoked (idempotent); only an actual
-deletion emits `oauth.token.revoked`.
-
-#### GET and POST /oauth/write
-
-| Status | `error_code` | `error_reason` | `invalid_field` | Cause / event |
-|---|---|---|---|---|
-| 403 | `access_denied` | `origin_mismatch`, `origin_missing` or `origin_null` | `origin` | POST only; `security.invalid_origin` |
-| 400 | `invalid_request` | form parsing rows | | POST only |
-| 410 | `invalid_request` | `write_request_not_found` | `request` | Unknown or expired approval (HTML page) |
-| 403 | `access_denied` | `grant_inactive` | - | The token that prepared the write was revoked, expired or lost its write scope |
-| 403 | `access_denied` | `csrf_cookie_missing`, `csrf_mismatch` | - | POST only |
-| 400 | `invalid_request` | `invalid_decision` | `decision` | POST only |
-| 200 | `access_denied` | `user_denied` | - | Denied; no event |
-| 429 | `temporarily_unavailable` | `rate_limited` | - | As in consent; `security.rate_limited` |
-| 401 | `invalid_credentials` | `invalid_credentials` | - | Wrong owner credentials; `oauth.credentials.rejected` |
-| 503 | `temporarily_unavailable` | `db_error` | - | Storage failure |
+revocation emits `oauth.token.revoked`.
 
 #### /mcp
 

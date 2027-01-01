@@ -74,11 +74,11 @@ See the [tool inventory](settings-authentication.md#mcp-financial-tool-inventory
 
 ## MCP writes
 
-MCP can prepare category creation and updates (including deactivation), and
-manual transaction categorization. Owner approval in Julius is required for each
-mutation. Assignment previews enumerate the domain installment cascade; every
-decision/event commits together after a serializable preview recheck. Catalog
+With `mcp:write`, MCP creates and updates categories (including deactivation) and
+categorizes transactions manually, without further approval. An assignment
+returns the whole domain installment cascade; every decision/event commits
+together in one serializable transaction. Catalog
 updates preserve existing decisions; category deletion is not exposed.
 
-Tool inputs, approval contract, limits and synthetic dev validation:
+Tool inputs, write contract, limits and synthetic dev validation:
 [MCP financial writes](../mcp-tools.md#financial-writes).

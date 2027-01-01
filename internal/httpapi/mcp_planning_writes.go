@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 
@@ -19,6 +20,15 @@ func planningWriteAmount(data json.RawMessage, field string) bool {
 	var fields map[string]json.RawMessage
 	var amount string
 	return json.Unmarshal(data, &fields) == nil && json.Unmarshal(fields[field], &amount) == nil && len(amount) <= 64 && plainWriteDecimal.MatchString(amount)
+}
+
+func isMCPPlanningWrite(operation string) bool {
+	for _, kind := range []string{"_goal", "_scenario", "_planned_transaction", "_recurring_commitment"} {
+		if strings.HasSuffix(operation, kind) {
+			return true
+		}
+	}
+	return false
 }
 
 func previewMCPPlanningWrite(ctx context.Context, q transactions.Querier, p MCPWritePreview) (MCPWritePreview, error) {
@@ -70,7 +80,7 @@ func previewMCPPlanningWrite(ctx context.Context, q transactions.Querier, p MCPW
 			if err != nil {
 				return p, err
 			}
-			// Only stored decisions are approved; progress remains derived on read.
+			// Only stored decisions are captured; progress remains derived on read.
 			if err = add(map[string]any{"id": g.ID, "name": g.Name, "metric": g.Metric, "target_amount": g.TargetAmount.String(), "target_date": goalToDTO(g).TargetDate, "notes": g.Notes, "contribution_day": g.ContributionDay, "is_active": g.IsActive, "updated_at": g.UpdatedAt}); err != nil {
 				return p, err
 			}
@@ -224,4 +234,80 @@ func previewMCPPlanningWrite(ctx context.Context, q transactions.Querier, p MCPW
 		p.AffectedCount = 1
 	}
 	return p, nil
+}
+
+func runMCPPlanningWrite(ctx context.Context, tx *sql.Tx, in MCPWriteRequest) (any, error) {
+	switch in.Operation {
+	case "create_goal", "update_goal":
+		var req goalRequest
+		_ = json.Unmarshal(in.Data, &req)
+		input, ok := req.toInput()
+		if !ok {
+			return nil, goals.ErrInvalidInput
+		}
+		loc, err := settings.Location(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		var goal goals.Goal
+		if in.Operation == "create_goal" {
+			goal, err = goals.CreateWithQuerier(ctx, tx, input, loc)
+		} else {
+			goal, err = goals.UpdateWithQuerier(ctx, tx, in.ID, input, loc)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return goalToDTO(goal), nil
+	case "delete_goal":
+		return nil, goals.Delete(ctx, tx, in.ID)
+	case "create_scenario", "update_scenario":
+		var req scenarioCreateRequest
+		_ = json.Unmarshal(in.Data, &req)
+		if in.Operation == "update_scenario" {
+			s, err := scenarios.RenameScenario(ctx, tx, in.ID, req.Name)
+			return scenarioToDTO(s), err
+		}
+		s, err := scenarios.CreateScenario(ctx, tx, scenarios.KindStandalone, req.Name, nil)
+		return scenarioDetailDTO{scenarioDTO: scenarioToDTO(s), Transactions: []scenarioTransactionDTO{}, AccumulatedDeviation: "0.00"}, err
+	case "delete_scenario":
+		return nil, scenarios.DeleteScenario(ctx, tx, in.ID)
+	case "create_planned_transaction", "update_planned_transaction":
+		var req scenarioTransactionWriteRequest
+		_ = json.Unmarshal(in.Data, &req)
+		projectedAt, ok := req.validate()
+		if !ok {
+			return nil, errMCPWriteInput
+		}
+		var st scenarios.ScenarioTransaction
+		var err error
+		if in.Operation == "create_planned_transaction" {
+			st, err = scenarios.CreateScenarioTransaction(ctx, tx, in.ScenarioID, req.Description, req.Amount, projectedAt, req.Category)
+		} else {
+			st, err = scenarios.UpdateScenarioTransaction(ctx, tx, in.ID, req.Description, req.Amount, projectedAt, req.Category)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return scenarioTransactionDTOFor(ctx, tx, st)
+	case "delete_planned_transaction":
+		return nil, scenarios.DeleteScenarioTransaction(ctx, tx, in.ID)
+	case "create_recurring_commitment", "update_recurring_commitment":
+		var req recurringCommitmentWriteRequest
+		_ = json.Unmarshal(in.Data, &req)
+		write, err := req.toWrite()
+		if err != nil {
+			return nil, errMCPWriteInput
+		}
+		var commitment recurrences.RecurringCommitment
+		if in.Operation == "create_recurring_commitment" {
+			commitment, err = recurrences.CreateWithQuerier(ctx, tx, write)
+		} else {
+			commitment, err = recurrences.UpdateWithQuerier(ctx, tx, in.ID, write)
+		}
+		return toRecurringCommitmentDTO(commitment), err
+	case "delete_recurring_commitment":
+		return nil, recurrences.Delete(ctx, tx, in.ID)
+	}
+	return nil, errMCPWriteInput
 }

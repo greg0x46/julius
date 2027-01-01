@@ -74,31 +74,6 @@ func TestOAuthPagesKeepTheFormOrigin(t *testing.T) {
 	})
 }
 
-func TestWriteApprovalFormKeepsTheOrigin(t *testing.T) {
-	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
-		f := newWriteFixture(t, conn)
-		out := f.call(t, "create_manual_transaction", map[string]any{"data": f.manual(), "idempotency_key": "synthetic-key"})
-		u, err := url.Parse(out.ApprovalURL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		page := oauthRequest(f.handler, "GET", u.RequestURI(), "", nil, "")
-		policy := page.Header().Get("Referrer-Policy")
-		if page.Code != 200 || policy != "same-origin" {
-			t.Fatalf("approval page: %d, Referrer-Policy %q", page.Code, policy)
-		}
-		cookie := page.Result().Cookies()[0]
-		form := url.Values{"request": {out.RequestID}, "decision": {"allow"}, "email": {"owner@example.com"}, "password": {"synthetic-password"}}
-		if w := oauthRequest(f.handler, "POST", "/oauth/write", form.Encode(), cookie, "null"); w.Code != http.StatusForbidden {
-			t.Fatalf("null origin accepted: %d", w.Code)
-		}
-		w := oauthRequest(f.handler, "POST", "/oauth/write", form.Encode(), cookie, browserFormOrigin(policy, testConfig.PublicURL))
-		if w.Code != 200 {
-			t.Fatalf("approval with the browser origin: %d %s", w.Code, w.Body)
-		}
-	})
-}
-
 func TestInvalidOriginReasons(t *testing.T) {
 	for _, tc := range []struct{ origin, want string }{
 		{"", "origin_missing"},

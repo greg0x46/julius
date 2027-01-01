@@ -93,7 +93,7 @@ Julius pages at the configured public origin.
      "client_name": "My MCP client",
      "redirect_uris": ["https://client.example.com/oauth/callback"],
      "token_endpoint_auth_method": "none",
-     "grant_types": ["authorization_code"],
+     "grant_types": ["authorization_code", "refresh_token"],
      "response_types": ["code"]
    }
    ```
@@ -101,9 +101,9 @@ Julius pages at the configured public origin.
    Julius returns a generated `client_id`; do not supply one during registration.
    Redirects must use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `::1`.
    They must have no userinfo or fragment and match registration exactly,
-   including the loopback port. There are no wildcard ports. A client may also
-   list `refresh_token` in `grant_types`; Julius accepts it but registers only
-   `authorization_code` and issues no refresh tokens. Registration
+   including the loopback port. There are no wildcard ports. Julius always registers
+   both grant types, also when the client lists only `authorization_code`.
+   Registration
    identifies an application, not a new Julius owner, and grants no data access.
 3. Open `/oauth/authorize` with `response_type=code`, the registered `client_id`
    and `redirect_uri`, `state`, `scope=mcp:access`,
@@ -122,9 +122,15 @@ Julius pages at the configured public origin.
    equal the exact public `/mcp` URL. Send no client secret or Authorization
    header. Consent requests and codes expire after five minutes.
 6. Send the returned token as `Authorization: Bearer <access_token>` on `/mcp`.
-   Access tokens expire after one hour without refresh tokens; authorize again
-   after expiry. Browser cookies cannot authorize MCP, and MCP tokens cannot
+   An access token lasts one hour. Renew it at `POST /oauth/token`, form-encoded,
+   with `grant_type=refresh_token`, the latest `refresh_token` and `client_id`.
+   Each renewal returns a new refresh token, which replaces the previous one.
+   Browser cookies cannot authorize MCP, and MCP tokens cannot
    authorize the ordinary `/api` routes.
+
+You authorize once. The connection then lasts while the client uses it: it expires
+after 90 days without a renewal, each renewal starts the 90 days again, and there
+is no maximum age.
 
 Client ID Metadata Documents are **unsupported**: a client that requires them
 instead of DCR cannot register. Julius also has no confidential-client secrets,
@@ -132,12 +138,12 @@ implicit/password/device grants, OIDC identity tokens, registration-management
 API or browser CORS support. Use a native/server-side client or a local client
 proxy; do not disable Origin checks for direct cross-origin browser requests.
 
-## Scopes and financial change approval
+## Scopes and direct changes
 
 | Requested scope | Permission |
 | --- | --- |
 | `mcp:access` | Transport access and read-only financial, planning and operational tools. |
-| `mcp:access mcp:write` | Also prepare financial changes for owner review; no automatic application. |
+| `mcp:access mcp:write` | Also create, change and delete financial data, immediately and with no further approval in Julius. |
 
 The consent page offers only the levels the client requested, with read-only
 preselected. Clients that request the scope advertised in the 401 challenge
@@ -145,37 +151,47 @@ preselected. Clients that request the scope advertised in the 401 challenge
 **Somente leitura** and **Leitura e escrita**. Operations are not advertised
 there; the client must request `mcp:operations` itself.
 
-Existing read grants gain no write permission automatically. For a financial
-change, the write tool returns a preview, `request_id` and `approval_url`:
+With **Leitura e escrita**, each write tool saves its change on the call and
+returns the result, the affected records and the previous data. Deletions work
+the same way and cannot be undone through MCP. A mistake by the assistant, or a
+malicious instruction in a text it reads, can change or delete data without
+passing through you. Choose **Somente leitura**, which can never write, unless
+you want that.
 
-1. Open the approval URL in the owner's browser. Review the client and exact
-   effects on the Julius page.
-2. Enter fresh owner credentials and choose **Aprovar e aplicar alteração** to
-   apply that change, or deny it. Every financial change needs this separate
-   approval; a prompt instruction or client boolean cannot approve it. Never
-   give the owner password to the MCP client.
-3. The client polls `get_write_result` with the request ID and exact original
-   access token. `pending` changes nothing; `applied`, `denied` and `failed` are
-   terminal. Changed preview data requires a new preview and approval. Pending
-   requests expire after five minutes and are lost on restart.
+Your MCP client may ask for permission before using each tool. That is a setting
+of the client, not of Julius.
+
+If a call times out or its result is unconfirmed, the client must read the data
+before repeating it. Creations and balance adjustments carry an
+`idempotency_key`, so repeating them with the same key does not duplicate. See
+the [write reference](../development/mcp-tools.md#financial-writes).
+
+### Reconnect after upgrading
+
+The version that introduced direct changes revokes every connection that had been
+authorized for writing, because it was accepted when each change still needed
+approval. Connect the client again and choose **Leitura e escrita**. If the client
+keeps failing instead of opening the Julius page, remove the connector and add it
+again with the same `/mcp` URL. Read-only connections continue until their current
+token expires, within one hour, and then need one new authorization.
 
 Optional maintenance requests use the additional `mcp:operations` scope, which
-requires both access and write scopes. They have separate authorization
-semantics; see the [operations reference](../development/mcp-tools.md#operational-tools).
+requires both access and write scopes; see the [operations reference](../development/mcp-tools.md#operational-tools).
 
 ## Reduce access or revoke a connection
 
 In **Configurações → Segurança → Clientes MCP**, inspect the client ID,
-authorization time, permissions, expiry and last use. Each consent creates an
+authorization time, permissions, expiry and last use. Expiry moves forward on each renewal. Each consent creates an
 independent connection, even for the same registered client. Use **Permissões**
 and **Salvar permissões** to reduce permissions or restore them within the
 original consent ceiling. Broader permissions require fresh authorization.
 
 Use **Revogar acesso** and confirm to invalidate that connection and outstanding
 codes. Clients can also send form-encoded `POST /oauth/revoke` with `client_id`
-and `token`, without a client secret or Authorization header. Repeating revocation
+and `token` (the access or the refresh token), without a client secret or Authorization header. Repeating revocation
 is harmless; a client cannot revoke another client's token this way. Subsequent
-calls with the revoked token return 401; work already executing may finish.
+calls with the revoked token return 401 and renewals fail; work already executing
+may finish. Revoking does not undo changes already saved.
 
 Turning **Permitir acesso MCP** off pauses access rather than revoking grants;
 unexpired connections resume when enabled again. Revoked or expired connections
@@ -192,10 +208,10 @@ revoke Julius access.
 | `invalid_redirect_uri` / `invalid_client` | Check HTTPS or HTTP loopback callback rules and exact registered URI/port. Token/revocation requests must have no Authorization header or client secret. |
 | `invalid_scope` | Request `mcp:access`, optionally adding `mcp:write`. Unknown or duplicate scopes and operations without write scope are rejected. Reauthorize for more access. |
 | `invalid_target` | Send the exact configured public origin plus `/mcp` as resource in both authorization and exchange; do not use an internal proxy address. |
-| `invalid_grant` | Restart authorization: the code is single-use and bound to its client, redirect, resource, verifier and owner revision. Check five-minute expiry and S256 PKCE. |
-| 401 Bearer challenge | Discover and authorize again; check token expiry, revocation and password reset. Browser sessions cannot substitute for MCP tokens. |
+| `invalid_grant` | Restart authorization: the code is single-use and bound to its client, redirect, resource, verifier and owner revision. Check five-minute expiry and S256 PKCE. On a renewal, the connection was revoked, expired, or its refresh token had already been replaced: authorize again. |
+| 401 Bearer challenge | Discover and authorize again; check revocation, password reset and 90 days without use. Browser sessions cannot substitute for MCP tokens. |
 | 403 / `access_denied` / scope error | Check authentication and the owner MCP switch, granted permissions, and any supplied Origin against the public origin. For consent, allow the CSRF cookie and restart in the same browser. Denied consent grants no access. |
 | Remote connection, TLS or tunnel failure | Check DNS, trusted certificate, firewall and reachability from the client. A remote client cannot reach your loopback address. If a tunnel changes the origin, update `JULIUS_PUBLIC_URL`, restart and reconnect; avoid tunnel login/interstitial pages on protocol routes. |
 | Browser CORS failure / 405 | Use a native/server-side client or local proxy and stateless Streamable HTTP POST, not direct cross-origin browser calls or legacy SSE. |
 | 429 / 413 / timeout | Respect Retry-After. Julius limits concurrent MCP requests to 16, MCP bodies to 1 MiB, OAuth bodies to 16 KiB and requests to 30 seconds; registration and credential checks are also rate-limited. |
-| Approval unavailable / 503 | Prepare a new preview after expiry/restart. For 503, inspect local server/database health and sanitized logs; never publish secrets or callback codes. |
+| Unconfirmed result / 503 | Read the data before repeating; repeat a creation with the same `idempotency_key`. Inspect local server/database health and sanitized logs; never publish secrets or callback codes. |

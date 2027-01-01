@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -427,8 +428,8 @@ func TestOAuthRegistrationAcceptsRefreshTokenGrant(t *testing.T) {
 		var got struct {
 			Grants []string `json:"grant_types"`
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Grants) != 1 || got.Grants[0] != "authorization_code" {
-			t.Fatalf("grant_types %s registered %v (%v), want only authorization_code", grants, got.Grants, err)
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !slices.Equal(got.Grants, supportedGrants) {
+			t.Fatalf("grant_types %s registered %v (%v), want both", grants, got.Grants, err)
 		}
 	}
 }

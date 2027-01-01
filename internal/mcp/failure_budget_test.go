@@ -67,35 +67,3 @@ func TestConsentOnlyFailuresSpendTheCredentialBudget(t *testing.T) {
 	clock.advance(time.Minute + time.Second)
 	consentCallback(t, consentAttempt(h, second, "synthetic-password"))
 }
-
-// A write approval draws on the same failure budget as the consent page, and a
-// successful approval does not spend it.
-func TestWriteApprovalSharesTheCredentialBudgetAndSuccessIsFree(t *testing.T) {
-	f := newWriteFixture(t, dbtest.OpenSQLite(t))
-	for i := 0; i < 6; i++ {
-		out := f.call(t, "create_manual_transaction", map[string]any{"data": f.manual(), "idempotency_key": fmt.Sprintf("synthetic-key-%d", i)})
-		if w := f.approve(t, out); w.Code != 200 {
-			t.Fatalf("approval %d: %d", i, w.Code)
-		}
-	}
-
-	out := f.call(t, "create_manual_transaction", map[string]any{"data": f.manual(), "idempotency_key": "synthetic-key-last"})
-	u, _ := url.Parse(out.ApprovalURL)
-	cookie := oauthRequest(f.handler, "GET", u.RequestURI(), "", nil, "").Result().Cookies()[0]
-	form := url.Values{"request": {out.RequestID}, "decision": {"allow"}, "email": {"owner@example.com"}, "password": {"wrong"}}
-	for i := 0; i < 5; i++ {
-		if w := oauthRequest(f.handler, "POST", "/oauth/write", form.Encode(), cookie, testConfig.PublicURL); w.Code != 401 {
-			t.Fatalf("wrong password %d: %d", i, w.Code)
-		}
-	}
-	form.Set("password", "synthetic-password")
-	w := oauthRequest(f.handler, "POST", "/oauth/write", form.Encode(), cookie, testConfig.PublicURL)
-	expectOAuthError(t, w, 429, "temporarily_unavailable")
-	if w.Header().Get("Retry-After") != "60" {
-		t.Fatalf("Retry-After = %q", w.Header().Get("Retry-After"))
-	}
-
-	g := flowOn(t, f.handler, "Second assistant", syntheticRedirect)
-	g.begin(t)
-	expectOAuthError(t, consentAttempt(f.handler, g, "synthetic-password"), 429, "temporarily_unavailable")
-}

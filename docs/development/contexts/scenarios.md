@@ -104,13 +104,13 @@ scenarios only. Creation is inactive; update renames via
 `delete_planned_transaction`, with top-level `scenario_id` and the child's `id`
 for existing entries. Requests reuse REST description/amount/projected_at/category
 validation; signed amounts are exact BRL strings. Parent kind and child ownership
-are checked before approval and again at execution. Payable plans and recurring
+are checked inside the write's transaction. Payable plans and recurring
 scenarios cannot be modified through these tools.
 
-All operations require `mcp:write` and the existing browser owner approval.
-Previews state hypothetical selection and deletion effects. Deletion snapshots
-include planned children and realization links; before-state is rechecked in the
-same serializable transaction as deletion. Cascades remove planning data/links,
+All operations require `mcp:write` and apply immediately. Results state
+hypothetical selection and deletion effects. A deletion returns the removed
+planned children and realization links, captured and checked in the same
+serializable transaction. Cascades remove planning data/links,
 never real transactions. No write changes MCP's explicit `scenario_ids` selection
 or realized totals/balances. Synthetic lifecycle, timeline isolation, stale cascade,
 invalid amount/date/ownership and authorization tests live in

@@ -259,6 +259,7 @@ var eventLevels = map[string]slog.Level{
 	"oauth.consent.denied":       slog.LevelInfo,
 	"oauth.credentials.rejected": slog.LevelWarn,
 	"oauth.token.revoked":        slog.LevelInfo,
+	"oauth.refresh.reused":       slog.LevelWarn,
 	"security.rate_limited":      slog.LevelWarn,
 	"security.invalid_origin":    slog.LevelWarn,
 }

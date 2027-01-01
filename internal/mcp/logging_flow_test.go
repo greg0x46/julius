@@ -490,7 +490,7 @@ func TestTokenRejectionsAreDiagnosed(t *testing.T) {
 			consumed bool // the code is spent by the failed request
 			setup    func()
 		}{
-			{name: "refresh grant", mutate: func(v url.Values) { v.Set("grant_type", "refresh_token") }, status: 400, code: "unsupported_grant_type", want: wantError{code: "unsupported_grant_type", reason: "unsupported_grant_type", field: "grant_type", values: []string{"refresh_token"}}},
+			{name: "refresh without a token", mutate: func(v url.Values) { v.Set("grant_type", "refresh_token") }, status: 400, code: "invalid_grant", want: wantError{code: "invalid_grant", reason: "refresh_token_not_found_or_expired", field: "refresh_token"}},
 			{name: "missing grant type", mutate: func(v url.Values) { v.Del("grant_type") }, status: 400, code: "unsupported_grant_type", want: wantError{code: "unsupported_grant_type", reason: "unsupported_grant_type", field: "grant_type", values: []string{"other"}}},
 			{name: "unknown grant type", mutate: func(v url.Values) { v.Set("grant_type", "x-evil") }, status: 400, code: "unsupported_grant_type", want: wantError{code: "unsupported_grant_type", reason: "unsupported_grant_type", field: "grant_type", values: []string{"other"}}},
 			{name: "client secret", mutate: func(v url.Values) { v.Set("client_secret", "s3cr3t-value") }, status: 401, code: "invalid_client", want: wantError{code: "invalid_client", reason: "client_authentication_not_supported", field: "client_secret"}},

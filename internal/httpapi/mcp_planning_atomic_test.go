@@ -9,13 +9,12 @@ import (
 
 	"github.com/greg0x46/julius/internal/categories"
 	"github.com/greg0x46/julius/internal/db/dbtest"
-	"github.com/greg0x46/julius/internal/httpapi"
 	"github.com/greg0x46/julius/internal/money"
 	"github.com/greg0x46/julius/internal/scenarios"
 )
 
 // Require every execution read/write to share the serializable transaction.
-// In particular, the approval recheck must not run before BeginTx.
+// In particular, the check of the previewed data must not run before BeginTx.
 type planningAtomicConnector struct {
 	backend driver.Driver
 	path    string
@@ -57,14 +56,14 @@ func (c *planningAtomicConn) BeginTx(ctx context.Context, opts driver.TxOptions)
 
 func (c *planningAtomicConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	if !c.inTx {
-		return nil, errors.New("planning read outside approval transaction")
+		return nil, errors.New("planning read outside the write transaction")
 	}
 	return c.Conn.(driver.QueryerContext).QueryContext(ctx, query, args)
 }
 
 func (c *planningAtomicConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	if !c.inTx {
-		return nil, errors.New("planning write outside approval transaction")
+		return nil, errors.New("planning write outside the write transaction")
 	}
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
 }
@@ -83,7 +82,7 @@ func (tx *planningAtomicTx) Rollback() error {
 	return tx.Tx.Rollback()
 }
 
-func TestMCPPlanningRecurrenceApprovalIsAtomic(t *testing.T) {
+func TestMCPPlanningRecurrenceWriteIsAtomic(t *testing.T) {
 	for _, operation := range []string{"update_recurring_commitment", "delete_recurring_commitment"} {
 		t.Run(operation, func(t *testing.T) {
 			ctx := context.Background()
@@ -112,12 +111,12 @@ func TestMCPPlanningRecurrenceApprovalIsAtomic(t *testing.T) {
 			guarded := sql.OpenDB(interceptor)
 			guarded.SetMaxOpenConns(1)
 			defer guarded.Close()
-			result, err := httpapi.ExecuteMCPWrite(ctx, guarded, preview)
-			if err != nil || result.Status >= 400 {
+			result, err := executeWrite(ctx, guarded, preview)
+			if err != nil || result.Result.Status >= 400 {
 				t.Fatalf("atomic execution: %+v, %v", result, err)
 			}
 			if interceptor.begins != 1 {
-				t.Fatalf("expected one approval and mutation transaction, got %d", interceptor.begins)
+				t.Fatalf("expected a single check and mutation transaction, got %d", interceptor.begins)
 			}
 			links, err := scenarios.ListRealizations(ctx, conn, id)
 			if err != nil || len(links) != 0 {

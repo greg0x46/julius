@@ -7,7 +7,7 @@ send data it receives to its own AI provider; review that client's data policy.
 **Scope of the checks:** the smoke tests below validate OAuth, MCP transport,
 tool discovery and an authenticated financial read (`list_goals`) with
 synthetic data. Financial writes and operations need the separate `mcp:write`
-and `mcp:operations` scopes and owner approval; see
+and `mcp:operations` scopes; see
 [the legacy README](development/mcp-tools.md) for the tool inventory.
 
 ## Deployment
@@ -50,9 +50,10 @@ not imply consent. The `mcp:access` scope grants transport access and read-only 
 writes and operations use separate scopes. There are no settings secrets or bank
 credentials in the token.
 
-Access tokens last one hour, with no refresh tokens. Reconnect and authorize
-again after expiry. To revoke one token, the client sends a form-encoded
-`POST /oauth/revoke` with `client_id` and `token`, without an Authorization header
+Access tokens last one hour and are renewed with rotating refresh tokens. A
+connection expires after 90 days without a renewal; only then, or after a
+revocation, is a new authorization needed. To revoke a connection, the client sends a form-encoded
+`POST /oauth/revoke` with `client_id` and `token` (access or refresh), without an Authorization header
 (public-client authentication is `none`). Repeating revocation is harmless.
 The owner can also revoke an individual connection in **Configurações →
 Segurança → Clientes MCP** using **Revogar acesso** and confirming. Each fresh
@@ -142,7 +143,7 @@ which loopback automated tests cannot validate.
    checks. The CLI test above isolates transport from interactive OAuth.
 3. In **Configurações → Segurança → Clientes MCP**, revoke the matching
    connection, or use client revocation as described above. Retry using the old
-   token: expect 401. Reauthorize, reset
+   token: expect 401, and `invalid_grant` when renewing. Reauthorize, reset
    the synthetic owner's password and retry: expect 401 again.
 4. Repeat with another remote MCP application that supports the listed OAuth
    requirements. Record client/version, Julius commit, database dialect,
@@ -166,7 +167,7 @@ Do not report those clients as verified without completing their manual check.
 | 403 / `insufficient_scope` | Token must contain `mcp:access`; unknown requested scopes are rejected with OAuth `invalid_scope`. Obtain a new grant. |
 | 403 / `access_denied` | Owner denied consent, authentication or **Permitir acesso MCP** is off, or browser Origin/CSRF binding failed. Enable authentication and the owner MCP control; use the exact configured origin, allow the consent cookie and restart authorization in the same browser. |
 | `invalid_client` / redirect rejected | Use DCR with `none`, no Authorization header/client secret at token/revoke endpoints, and the exact registered callback including loopback port. Client ID Metadata Documents are unsupported. |
-| `invalid_grant` | Start fresh authorization; codes are single-use, last five minutes and bind client, redirect, resource, PKCE and owner revision. |
+| `invalid_grant` | Start fresh authorization; codes are single-use, last five minutes and bind client, redirect, resource, PKCE and owner revision. A failed renewal means the connection was revoked or expired, or its refresh token had already been replaced. |
 | Connection fails only remotely | Check DNS, trusted TLS, firewall reachability from the client and proxy forwarding; private loopback URLs are not remotely reachable. |
 | Browser CORS failure / unexpected Origin | Direct cross-origin browser API access is unsupported. Use a native/server-side MCP client or local Inspector proxy that does not forward its browser Origin. Do not disable Origin checks. |
 | GET/DELETE 405 | Select stateless Streamable HTTP with POST and JSON responses; legacy SSE transport, persistent sessions and resumption are unsupported. |
@@ -175,7 +176,7 @@ Do not report those clients as verified without completing their manual check.
 | 503 | Check local server/database health and server logs without publishing secrets; errors intentionally omit storage internals. |
 | Connect succeeds, tool call fails with a scope error | Writes and operations need `mcp:write` / `mcp:operations`; reconnect and approve them. |
 
-Other unsupported flows: refresh tokens, implicit/password/device grants, OIDC,
+Other unsupported flows: implicit/password/device grants, OIDC,
 confidential client secrets, registration management and browser CORS. Turning
 authentication off rejects existing MCP tokens with 403. MCP cannot be enabled
 in demo mode. Security defaults and precise limits also appear in

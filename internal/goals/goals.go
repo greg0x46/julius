@@ -237,28 +237,16 @@ func List(ctx context.Context, q Querier, loc *time.Location) ([]Goal, error) {
 }
 
 func Create(ctx context.Context, conn *sql.DB, in Input, loc *time.Location) (Goal, error) {
-	name, err := in.validate()
-	if err != nil {
-		return Goal{}, err
-	}
+	return inTx(ctx, conn, func(tx *sql.Tx) (Goal, error) { return CreateWithQuerier(ctx, tx, in, loc) })
+}
+
+func inTx(ctx context.Context, conn *sql.DB, write func(*sql.Tx) (Goal, error)) (Goal, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Goal{}, err
 	}
 	defer tx.Rollback()
-	id := uuid.NewString()
-	day := LastDayOfMonth
-	if in.ContributionDay != nil {
-		day = *in.ContributionDay
-	}
-	now := db.FormatTime(time.Now())
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO goals (id, name, metric, target_amount, target_date, notes, contribution_day, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, string(in.Metric), money.CanonicalDecimal(in.TargetAmount), nullableDay(in.TargetDate), nullable(in.Notes), day, now, now); err != nil {
-		return Goal{}, err
-	}
-	goal, err := Get(ctx, tx, id, loc)
+	goal, err := write(tx)
 	if err != nil {
 		return Goal{}, err
 	}
@@ -268,17 +256,38 @@ func Create(ctx context.Context, conn *sql.DB, in Input, loc *time.Location) (Go
 	return goal, nil
 }
 
-func Update(ctx context.Context, conn *sql.DB, id string, in Input, loc *time.Location) (Goal, error) {
+// CreateWithQuerier participates in the caller's transaction.
+func CreateWithQuerier(ctx context.Context, q Querier, in Input, loc *time.Location) (Goal, error) {
 	name, err := in.validate()
 	if err != nil {
 		return Goal{}, err
 	}
-	tx, err := conn.BeginTx(ctx, nil)
+	id := uuid.NewString()
+	day := LastDayOfMonth
+	if in.ContributionDay != nil {
+		day = *in.ContributionDay
+	}
+	now := db.FormatTime(time.Now())
+	if _, err := q.ExecContext(ctx, `
+		INSERT INTO goals (id, name, metric, target_amount, target_date, notes, contribution_day, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, string(in.Metric), money.CanonicalDecimal(in.TargetAmount), nullableDay(in.TargetDate), nullable(in.Notes), day, now, now); err != nil {
+		return Goal{}, err
+	}
+	return Get(ctx, q, id, loc)
+}
+
+func Update(ctx context.Context, conn *sql.DB, id string, in Input, loc *time.Location) (Goal, error) {
+	return inTx(ctx, conn, func(tx *sql.Tx) (Goal, error) { return UpdateWithQuerier(ctx, tx, id, in, loc) })
+}
+
+// UpdateWithQuerier participates in the caller's transaction.
+func UpdateWithQuerier(ctx context.Context, q Querier, id string, in Input, loc *time.Location) (Goal, error) {
+	name, err := in.validate()
 	if err != nil {
 		return Goal{}, err
 	}
-	defer tx.Rollback()
-	stored, err := rawGet(ctx, tx, id)
+	stored, err := rawGet(ctx, q, id)
 	if err != nil {
 		return Goal{}, err
 	}
@@ -286,21 +295,14 @@ func Update(ctx context.Context, conn *sql.DB, id string, in Input, loc *time.Lo
 	if in.ContributionDay != nil {
 		day = *in.ContributionDay
 	}
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := q.ExecContext(ctx, `
 		UPDATE goals SET name = ?, metric = ?, target_amount = ?, target_date = ?, notes = ?, contribution_day = ?, updated_at = ?
 		WHERE id = ?`,
 		name, string(in.Metric), money.CanonicalDecimal(in.TargetAmount), nullableDay(in.TargetDate), nullable(in.Notes), day,
 		db.FormatTime(time.Now()), id); err != nil {
 		return Goal{}, err
 	}
-	goal, err := Get(ctx, tx, id, loc)
-	if err != nil {
-		return Goal{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Goal{}, err
-	}
-	return goal, nil
+	return Get(ctx, q, id, loc)
 }
 
 // SetActive makes the goal the active one, replacing any other, or leaves none

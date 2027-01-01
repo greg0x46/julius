@@ -21,6 +21,7 @@ import (
 
 	"github.com/greg0x46/julius/internal/auth"
 	"github.com/greg0x46/julius/internal/db"
+	dbtypes "github.com/greg0x46/julius/internal/db/types"
 	"github.com/greg0x46/julius/internal/httplog"
 	"github.com/greg0x46/julius/internal/mcpaccess"
 	"github.com/greg0x46/julius/internal/settings"
@@ -82,12 +83,11 @@ type oauthServer struct {
 	store   *auth.Store
 	config  auth.Config
 	hashing chan struct{}
-	writes  *writeManager
 
 	limitersOnce sync.Once
 	// requests covers every /oauth and /.well-known route but registration,
 	// which has its own bucket so it cannot starve the others. credentials is
-	// a budget of failed owner credential checks (consent and write approval).
+	// a budget of failed owner credential checks on the consent page.
 	requests, registrations, credentials *auth.Limiter
 }
 
@@ -175,7 +175,7 @@ func duplicateKey(values url.Values) (string, bool) {
 
 // Names that may appear in the log; anything else is logged as "other".
 var (
-	knownParameters  = []string{"client_id", "redirect_uri", "resource", "scope", "code_challenge", "code_challenge_method", "response_type", "state", "grant_type", "code", "code_verifier", "client_secret", "token", "request", "decision", "email", "password"}
+	knownParameters  = []string{"client_id", "redirect_uri", "resource", "scope", "code_challenge", "code_challenge_method", "response_type", "state", "grant_type", "code", "code_verifier", "refresh_token", "client_secret", "token", "token_type_hint", "request", "decision", "email", "password"}
 	knownAuthMethods = []string{"none", "client_secret_basic", "client_secret_post", "client_secret_jwt", "private_key_jwt", "tls_client_auth", "self_signed_tls_client_auth"}
 	knownGrantTypes  = []string{"authorization_code", "refresh_token", "implicit", "client_credentials", "password", "urn:ietf:params:oauth:grant-type:device_code", "urn:ietf:params:oauth:grant-type:jwt-bearer", "urn:ietf:params:oauth:grant-type:token-exchange"}
 	knownScopes      = []string{mcpScope, writeScope, operationsScope, "openid", "profile", "email", "offline_access"}
@@ -194,8 +194,7 @@ func knownValues(values, known []string) []string {
 
 func (o *oauthServer) resource() string { return o.config.PublicURL + "/mcp" }
 
-// verifyOwner checks the owner credentials posted to the consent and
-// write-approval forms. While five failed checks have been recorded in the
+// verifyOwner checks the owner credentials posted to the consent form. While five failed checks have been recorded in the
 // last minute it answers 429 (handled) without checking; only a failure
 // spends that budget, a success never does. One KDF runs at a time.
 func (o *oauthServer) verifyOwner(w http.ResponseWriter, r *http.Request) (revision int, handled bool, err error) {
@@ -220,7 +219,7 @@ func (o *oauthServer) verifyOwner(w http.ResponseWriter, r *http.Request) (revis
 }
 
 // oauthReferrerPolicy must stay same-origin: with no-referrer a browser submits
-// the consent and write-approval forms with "Origin: null", which the strict
+// the consent form with "Origin: null", which the strict
 // Origin check rejects. Cross-origin navigations still send no Referer, so the
 // callback URL (code, state) does not leak to the client or any third party.
 const oauthReferrerPolicy = "same-origin"
@@ -232,8 +231,6 @@ func (o *oauthServer) routes(transport http.Handler) http.Handler {
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", o.resourceMetadata)
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", o.metadata)
 	mux.HandleFunc("POST /oauth/register", o.register)
-	mux.HandleFunc("GET /oauth/write", o.approveWrite)
-	mux.HandleFunc("POST /oauth/write", o.approveWrite)
 	mux.HandleFunc("GET /oauth/authorize", o.authorize)
 	mux.HandleFunc("POST /oauth/authorize", o.consent)
 	mux.HandleFunc("POST /oauth/token", o.token)
@@ -284,8 +281,10 @@ func (o *oauthServer) resourceMetadata(w http.ResponseWriter, r *http.Request) {
 }
 func (o *oauthServer) metadata(w http.ResponseWriter, r *http.Request) {
 	base := o.config.PublicURL
-	jsonResponse(w, 200, map[string]any{"issuer": base, "authorization_endpoint": base + "/oauth/authorize", "token_endpoint": base + "/oauth/token", "registration_endpoint": base + "/oauth/register", "revocation_endpoint": base + "/oauth/revoke", "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "revocation_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{mcpScope, writeScope, operationsScope}, "authorization_response_iss_parameter_supported": true, "client_id_metadata_document_supported": false})
+	jsonResponse(w, 200, map[string]any{"issuer": base, "authorization_endpoint": base + "/oauth/authorize", "token_endpoint": base + "/oauth/token", "registration_endpoint": base + "/oauth/register", "revocation_endpoint": base + "/oauth/revoke", "response_types_supported": []string{"code"}, "grant_types_supported": supportedGrants, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "revocation_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{mcpScope, writeScope, operationsScope}, "authorization_response_iss_parameter_supported": true, "client_id_metadata_document_supported": false})
 }
+
+var supportedGrants = []string{"authorization_code", "refresh_token"}
 
 type clientMetadata struct {
 	ID        string   `json:"client_id,omitempty"`
@@ -349,8 +348,8 @@ func decodeFailure(err error) (reason, field string) {
 }
 
 // grantTypesAccepted allows authorization_code alone or with refresh_token.
-// Clients routinely request refresh_token; it is not issued, so the response
-// registers only authorization_code (RFC 7591 section 3.2.1).
+// Every client gets refresh tokens, so the response registers both even when
+// only the first was requested (RFC 7591 section 3.2.1).
 func grantTypesAccepted(grants []string) bool {
 	if len(grants) > 2 || !slices.Contains(grants, "authorization_code") {
 		return false
@@ -420,7 +419,7 @@ func (o *oauthServer) register(w http.ResponseWriter, r *http.Request) {
 	}
 	c.ID = randomToken()
 	c.Method = "none"
-	c.Grants = []string{"authorization_code"}
+	c.Grants = supportedGrants
 	c.Responses = []string{"code"}
 	redirects, _ := json.Marshal(c.Redirects)
 	stored, err := o.storeClient(r.Context(), c.ID, c.Name, string(redirects))
@@ -571,7 +570,7 @@ func (o *oauthServer) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := r.PostForm
-	if p.Get("grant_type") != "authorization_code" {
+	if !slices.Contains(supportedGrants, p.Get("grant_type")) {
 		httplog.SetErrorValues(r.Context(), httplog.Known(p.Get("grant_type"), knownGrantTypes...))
 		reject(w, r, 400, "unsupported_grant_type", "unsupported_grant_type", "grant_type")
 		return
@@ -582,6 +581,10 @@ func (o *oauthServer) token(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Get("client_secret") != "" {
 		reject(w, r, 401, "invalid_client", "client_authentication_not_supported", "client_secret")
+		return
+	}
+	if p.Get("grant_type") == "refresh_token" {
+		o.refresh(w, r)
 		return
 	}
 	g, err := o.consume(r, "code", p.Get("code"))
@@ -622,16 +625,16 @@ func (o *oauthServer) token(w http.ResponseWriter, r *http.Request) {
 		reject(w, r, 400, "invalid_grant", "owner_revision_changed", "")
 		return
 	}
-	token := randomToken()
-	if err = o.save(r, "access", token, g, accessLifetime); err != nil {
-		if errors.Is(err, auth.ErrCredentials) {
-			reject(w, r, 400, "invalid_grant", "authorization_revoked", "")
-			return
-		}
+	issued, err := o.exchange(r.Context(), g)
+	if errors.Is(err, errAuthorizationClosed) {
+		reject(w, r, 400, "invalid_grant", "authorization_revoked", "")
+		return
+	}
+	if err != nil {
 		o.unavailable(w, r, "db_error")
 		return
 	}
-	jsonResponse(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": int(accessLifetime / time.Second), "scope": g.Scope})
+	tokenResponse(w, issued)
 }
 func validVerifier(value string) bool {
 	if len(value) < 43 || len(value) > 128 {
@@ -665,7 +668,8 @@ func (o *oauthServer) revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httplog.SetOAuthClient(r.Context(), id, name)
-	result, err := o.store.DB.ExecContext(r.Context(), `UPDATE mcp_authorizations SET revoked_at=? WHERE revoked_at IS NULL AND id=(SELECT authorization_id FROM oauth_grants WHERE token_hash=? AND client_id=? AND kind='access')`, db.FormatTime(o.store.Now()), tokenHash(r.PostForm.Get("token")), id)
+	hash := tokenHash(r.PostForm.Get("token"))
+	result, err := o.store.DB.ExecContext(r.Context(), `UPDATE mcp_authorizations SET revoked_at=? WHERE revoked_at IS NULL AND client_id=? AND id IN (SELECT authorization_id FROM oauth_grants WHERE token_hash=? AND kind='access' UNION SELECT authorization_id FROM oauth_refresh_tokens WHERE token_hash=?)`, db.FormatTime(o.store.Now()), id, hash, hash)
 	if err != nil {
 		o.unavailable(w, r, "db_error")
 		return
@@ -677,15 +681,19 @@ func (o *oauthServer) revoke(w http.ResponseWriter, r *http.Request) {
 }
 
 // accessToken is what a valid bearer token resolves to.
-type accessToken struct{ Scope, ClientID, ClientName string }
+type accessToken struct{ Authorization, Scope, ClientID, ClientName string }
 
 // authenticate returns the narrower of the token's scope and the owner's current
 // limit on its authorization, so a downgrade applies to tokens already issued.
 func (o *oauthServer) authenticate(r *http.Request, token string) (accessToken, error) {
 	var t accessToken
 	var scope, tokenScope string
-	err := o.store.DB.QueryRowContext(r.Context(), `UPDATE mcp_authorizations SET last_used_at=? WHERE id=(SELECT authorization_id FROM oauth_grants WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>? AND revision=(SELECT revision FROM auth_owner WHERE id=1)) AND revoked_at IS NULL AND expires_at>? AND revision=(SELECT revision FROM auth_owner WHERE id=1) RETURNING scope`, db.FormatTime(o.store.Now()), tokenHash(token), o.resource(), db.FormatTime(o.store.Now()), db.FormatTime(o.store.Now())).Scan(&scope)
+	err := o.store.DB.QueryRowContext(r.Context(), `UPDATE mcp_authorizations SET last_used_at=? WHERE id=(SELECT authorization_id FROM oauth_grants WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>? AND revision=(SELECT revision FROM auth_owner WHERE id=1)) AND revoked_at IS NULL AND expires_at>? AND revision=(SELECT revision FROM auth_owner WHERE id=1) RETURNING id,scope`, db.FormatTime(o.store.Now()), tokenHash(token), o.resource(), db.FormatTime(o.store.Now()), db.FormatTime(o.store.Now())).Scan(dbtypes.ID(&t.Authorization), &scope)
 	if err != nil {
+		return t, err
+	}
+	// Proof that the client received this token's response (see rotate).
+	if _, err = o.store.DB.ExecContext(r.Context(), `UPDATE oauth_refresh_tokens SET used_at=? WHERE access_hash=? AND used_at IS NULL`, db.FormatTime(o.store.Now()), tokenHash(token)); err != nil {
 		return t, err
 	}
 	if err = o.store.DB.QueryRowContext(r.Context(), `SELECT g.scope,c.id,c.name FROM oauth_grants g JOIN oauth_clients c ON c.id=g.client_id WHERE g.token_hash=?`, tokenHash(token)).Scan(&tokenScope, &t.ClientID, &t.ClientName); err != nil {

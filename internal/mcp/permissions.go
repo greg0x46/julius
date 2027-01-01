@@ -54,7 +54,7 @@ func (o *oauthServer) permissions(scopes map[string]string) sdk.Middleware {
 			}
 			// Tools see the freshly narrowed scope, not the one from request start.
 			if identity, ok := ctx.Value(writeContextKey{}).(writeIdentity); ok && identity.Hash == tokenHash(token) {
-				ctx = context.WithValue(ctx, writeContextKey{}, writeIdentity{Hash: identity.Hash, Scope: scope})
+				ctx = context.WithValue(ctx, writeContextKey{}, writeIdentity{Hash: identity.Hash, Authorization: access.Authorization, Scope: scope})
 			}
 			return next(ctx, method, req)
 		}

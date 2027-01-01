@@ -141,7 +141,7 @@ func newHandler(enabled bool, config auth.Config, store *auth.Store, timeout tim
 			http.Error(w, "Insufficient scope", http.StatusForbidden)
 			return
 		}
-		transport.ServeHTTP(w, r.WithContext(context.WithValue(ctx, writeContextKey{}, writeIdentity{Hash: tokenHash(token), Scope: scope})))
+		transport.ServeHTTP(w, r.WithContext(context.WithValue(ctx, writeContextKey{}, writeIdentity{Hash: tokenHash(token), Authorization: access.Authorization, Scope: scope})))
 	})
 	bounded := http.TimeoutHandler(oauth.routes(guarded), timeout, "MCP request timed out")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

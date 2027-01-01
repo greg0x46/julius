@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -17,28 +16,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (f *writeFixture) applyPlanning(t *testing.T, tool string, args map[string]any) string {
-	t.Helper()
-	out := f.call(t, tool, args)
-	if out.State != "pending" || out.Preview == nil {
-		t.Fatalf("no preview: %+v", out)
-	}
-	f.approve(t, out)
-	result := f.result(t, out.RequestID)
-	if result.State != "applied" || result.Result == nil {
-		t.Fatalf("%s: %+v", tool, result)
-	}
-	if result.Result.Status == 204 {
-		return ""
-	}
-	var item struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(result.Result.Data, &item); err != nil || item.ID == "" {
-		t.Fatalf("result: %s %v", result.Result.Data, err)
-	}
-	return item.ID
-}
 func TestMCPPlanningWriteToolsLifecycle(t *testing.T) {
 	for _, family := range []string{"goal", "scenario", "planned_transaction", "recurring_commitment"} {
 		t.Run(family, func(t *testing.T) {
@@ -66,7 +43,7 @@ func TestMCPPlanningWriteToolsLifecycle(t *testing.T) {
 					data = map[string]any{"name": "Synthetic rent", "kind": "expense", "amount": "10.001", "category_id": cat.ID, "cadence": "monthly", "day_of_month": 10, "start_date": "2026-01-01", "is_active": true}
 				}
 				args["data"] = data
-				id := f.applyPlanning(t, "create_"+family, args)
+				id := f.apply(t, "create_"+family, args)
 				args["id"] = id
 				switch family {
 				case "goal":
@@ -79,9 +56,9 @@ func TestMCPPlanningWriteToolsLifecycle(t *testing.T) {
 					data["day_of_month"] = 15
 					data["is_active"] = false
 				}
-				f.applyPlanning(t, "update_"+family, args)
+				f.apply(t, "update_"+family, args)
 				args["data"] = map[string]any{}
-				f.applyPlanning(t, "delete_"+family, args)
+				f.apply(t, "delete_"+family, args)
 				balance, err := transactions.AccountBalance(context.Background(), conn, f.account)
 				if err != nil || balance == nil || *balance != "100" {
 					t.Fatalf("planning changed cash: %v %v", balance, err)
@@ -124,6 +101,7 @@ func TestMCPPlanningWriteAuthorizationAndDestruction(t *testing.T) {
 			if strings.HasSuffix(tool.Name, "planned_transaction") {
 				args["scenario_id"] = uuid.NewString()
 			}
+			withKey(tool.Name, args)
 			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool.Name, "arguments": args}})
 			if w := request(t, f.handler, "", "", string(raw)); w.Code != 401 {
 				t.Fatalf("anonymous %s: %d", tool.Name, w.Code)
@@ -132,32 +110,15 @@ func TestMCPPlanningWriteAuthorizationAndDestruction(t *testing.T) {
 				t.Fatalf("read scope %s: %s", tool.Name, w.Body)
 			}
 		}
-		id := f.applyPlanning(t, "create_scenario", map[string]any{"data": map[string]any{"name": "Synthetic vehicle"}})
-		pending := f.call(t, "delete_scenario", map[string]any{"id": id, "data": map[string]any{}})
+		id := f.apply(t, "create_scenario", map[string]any{"data": map[string]any{"name": "Synthetic vehicle"}})
+		out := f.call(t, "delete_scenario", map[string]any{"id": id, "data": map[string]any{}})
+		if !strings.Contains(out.Effect, "lançamentos reais") || len(out.AffectedIDs) != 1 || out.AffectedIDs[0] != id {
+			t.Fatalf("missing consequences: %+v", out)
+		}
 		var count int
-		if err := conn.QueryRow(`SELECT COUNT(*) FROM scenarios WHERE id=?`, id).Scan(&count); err != nil || count != 1 {
-			t.Fatalf("prepare deleted: %d %v", count, err)
+		if err := conn.QueryRow(`SELECT COUNT(*) FROM scenarios WHERE id=?`, id).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("scenario not deleted: %d %v", count, err)
 		}
-		u, _ := url.Parse(pending.ApprovalURL)
-		w := oauthRequest(f.handler, "GET", u.RequestURI(), "", nil, "")
-		if !strings.Contains(w.Body.String(), "Excluir cenário") || !strings.Contains(w.Body.String(), "lançamentos reais") {
-			t.Fatalf("missing consequences: %s", w.Body)
-		}
-		cookie := w.Result().Cookies()[0]
-		form := url.Values{"request": {pending.RequestID}, "decision": {"deny"}}
-		w = oauthRequest(f.handler, "POST", "/oauth/write", form.Encode(), cookie, testConfig.PublicURL)
-		if w.Code != 200 || f.result(t, pending.RequestID).State != "denied" {
-			t.Fatalf("denial: %d", w.Code)
-		}
-		// A denied deletion can never be approved by replaying the same request.
-		form.Set("decision", "allow")
-		form.Set("email", "owner@example.com")
-		form.Set("password", "synthetic-password")
-		oauthRequest(f.handler, "POST", "/oauth/write", form.Encode(), cookie, testConfig.PublicURL)
-		if err := conn.QueryRow(`SELECT COUNT(*) FROM scenarios WHERE id=?`, id).Scan(&count); err != nil || count != 1 {
-			t.Fatalf("denied deletion ran: %d %v", count, err)
-		}
-		f.applyPlanning(t, "delete_scenario", map[string]any{"id": id, "data": map[string]any{}})
 	})
 }
 
@@ -168,9 +129,9 @@ func TestMCPPlanningWriteRejectsInvalidContracts(t *testing.T) {
 		tool string
 		args map[string]any
 	}{
-		{"create_goal", map[string]any{"data": map[string]any{"name": "Synthetic", "metric": "invested_value", "target_amount": 1}}},
-		{"create_scenario", map[string]any{"data": map[string]any{"name": "Synthetic", "is_active": true}}},
-		{"create_planned_transaction", map[string]any{"data": map[string]any{"description": "Synthetic", "amount": "-1", "projected_at": "2026-01-01"}}},
+		{"create_goal", map[string]any{"idempotency_key": "synthetic-key", "data": map[string]any{"name": "Synthetic", "metric": "invested_value", "target_amount": 1}}},
+		{"create_scenario", map[string]any{"idempotency_key": "synthetic-key", "data": map[string]any{"name": "Synthetic", "is_active": true}}},
+		{"create_planned_transaction", map[string]any{"idempotency_key": "synthetic-key", "data": map[string]any{"description": "Synthetic", "amount": "-1", "projected_at": "2026-01-01"}}},
 		{"delete_recurring_commitment", map[string]any{"id": uuid.NewString(), "data": map[string]any{}}},
 	} {
 		result, err := f.session.CallTool(context.Background(), &sdk.CallToolParams{Name: tc.tool, Arguments: tc.args})
@@ -186,25 +147,9 @@ func TestMCPPlanningWriteConsentDisclosure(t *testing.T) {
 	flow := newFlow(t, store)
 	flow.params.Set("scope", mcpScope+" "+writeScope)
 	body := flow.begin(t).Body.String()
-	for _, text := range []string{"metas, cenários e compromissos recorrentes", "Cada alteração financeira exige sua aprovação no Julius."} {
+	for _, text := range []string{"metas, cenários e compromissos recorrentes", "sem pedir nova aprovação"} {
 		if !strings.Contains(body, text) {
 			t.Fatalf("missing write disclosure %q", text)
 		}
-	}
-}
-
-func TestMCPGoalApprovalShowsTheContributionDay(t *testing.T) {
-	f := newWriteFixture(t, dbtest.OpenSQLite(t))
-	data := map[string]any{"name": "Synthetic", "metric": "invested_value", "target_amount": "1000", "contribution_day": 31}
-	id := f.applyPlanning(t, "create_goal", map[string]any{"data": data})
-	data["contribution_day"] = 5
-	out := f.call(t, "update_goal", map[string]any{"id": id, "data": data})
-	u, err := url.Parse(out.ApprovalURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := oauthRequest(f.handler, "GET", u.RequestURI(), "", nil, "").Body.String()
-	if strings.Count(body, "Dia do aporte") != 2 {
-		t.Fatalf("the approval must show the day before and after: %s", body)
 	}
 }

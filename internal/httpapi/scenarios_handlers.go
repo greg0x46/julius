@@ -122,12 +122,12 @@ func scenarioTransactionToDTO(summary scenarios.TransactionSummary) scenarioTran
 // scenarioTransactionDTOFor is the one path every handler returning a single
 // scenario_transaction goes through, so Status always reflects real
 // allocations.
-func scenarioTransactionDTOFor(ctx context.Context, conn *sql.DB, st scenarios.ScenarioTransaction) (scenarioTransactionDTO, error) {
-	today, err := scenarioToday(ctx, conn)
+func scenarioTransactionDTOFor(ctx context.Context, q settings.Querier, st scenarios.ScenarioTransaction) (scenarioTransactionDTO, error) {
+	today, err := scenarioToday(ctx, q)
 	if err != nil {
 		return scenarioTransactionDTO{}, err
 	}
-	summary, err := scenarios.SummarizeTransaction(ctx, conn, st, today)
+	summary, err := scenarios.SummarizeTransaction(ctx, q, st, today)
 	if err != nil {
 		return scenarioTransactionDTO{}, err
 	}

@@ -4,11 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"net/http"
 	"strings"
 
 	"github.com/greg0x46/julius/internal/investments"
-	"github.com/greg0x46/julius/internal/quotes"
 	"github.com/greg0x46/julius/internal/transactions"
 )
 
@@ -223,7 +221,7 @@ func previewMCPInvestmentWrite(ctx context.Context, q transactions.Querier, p MC
 		}
 		p.Effect = "Registra, corrige ou exclui uma operação manual em BRL. Compras e vendas recalculam quantidade, custo de aquisição e rendimento, incluindo taxas e impostos uma única vez. Nas custódias manuais, movimenta o saldo disponível conforme o tipo da operação; nas integradas, preserva o saldo do provedor. Uma correção que deixe saldo ou posição negativos é recusada por inteiro. Operações conciliadas não podem ser excluídas."
 	}
-	// Capture the ledger, holdings, quotes and reconciliations which determine the approved effect.
+	// Capture the ledger, holdings, quotes and reconciliations which determine the effect.
 	for _, id := range accountIDs {
 		a, err := investments.GetAccount(ctx, q, id)
 		if err != nil {
@@ -273,24 +271,9 @@ func previewMCPInvestmentWrite(ctx context.Context, q transactions.Querier, p MC
 	return p, nil
 }
 
-func executeMCPInvestmentWrite(ctx context.Context, conn *sql.DB, approved MCPWritePreview) (MCPWriteResult, error) {
-	tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
-	if err != nil {
-		return MCPWriteResult{}, err
-	}
-	defer tx.Rollback()
-	if err = checkMCPPreview(ctx, tx, approved); err != nil {
-		return MCPWriteResult{}, err
-	}
-	in := approved.Request
-	result := MCPWriteResult{Status: http.StatusOK}
-	if strings.HasPrefix(in.Operation, "create_") {
-		result.Status = http.StatusCreated
-	}
-	if strings.HasPrefix(in.Operation, "delete_") {
-		result.Status = http.StatusNoContent
-	}
+func runMCPInvestmentWrite(ctx context.Context, tx *sql.Tx, in MCPWriteRequest) (any, error) {
 	var value any
+	var err error
 	switch in.Operation {
 	case "create_investment_account":
 		var req investmentAccountCreateRequest
@@ -360,19 +343,5 @@ func executeMCPInvestmentWrite(ctx context.Context, conn *sql.DB, approved MCPWr
 	case "delete_investment_operation":
 		err = investments.DeleteOperationWithQuerier(ctx, tx, in.ID)
 	}
-	if err != nil {
-		return MCPWriteResult{}, err
-	}
-	if value != nil {
-		result.Data, err = json.Marshal(value)
-		if err != nil {
-			return MCPWriteResult{}, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return MCPWriteResult{}, err
-	}
-	// As in REST: the write may have left an asset without its prices.
-	quotes.RequestBackfill()
-	return result, nil
+	return value, err
 }

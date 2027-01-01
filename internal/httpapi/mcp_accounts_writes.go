@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -396,7 +394,7 @@ func previewMCPAccountsWrite(ctx context.Context, q transactions.Querier, p MCPW
 	sort.Strings(p.AffectedIDs)
 	p.AffectedIDs = compactWriteIDs(p.AffectedIDs)
 	if len(p.AffectedIDs) > 100 {
-		return p, errors.New("preview exceeds 100 affected records; use Julius")
+		return p, errMCPWriteAffected
 	}
 	p.AffectedCount = len(p.AffectedIDs)
 	if create {
@@ -415,18 +413,9 @@ func compactWriteIDs(ids []string) []string {
 	return out
 }
 
-func executeMCPAccountsWrite(ctx context.Context, conn *sql.DB, approved MCPWritePreview) (MCPWriteResult, error) {
-	tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
-	if err != nil {
-		return MCPWriteResult{}, err
-	}
-	defer tx.Rollback()
-	if err = checkMCPPreview(ctx, tx, approved); err != nil {
-		return MCPWriteResult{}, err
-	}
-	in := approved.Request
-	result := MCPWriteResult{Status: http.StatusOK}
+func runMCPAccountsWrite(ctx context.Context, tx *sql.Tx, in MCPWriteRequest) (any, error) {
 	var value any
+	var err error
 	switch in.Operation {
 	case "create_manual_account", "update_manual_account", "adjust_manual_account":
 		id := in.ID
@@ -437,9 +426,6 @@ func executeMCPAccountsWrite(ctx context.Context, conn *sql.DB, approved MCPWrit
 		} else {
 			input, _ := mcpManualAccountInput(in.Data)
 			id, err = transactions.WriteManualAccount(ctx, tx, id, input, in.Operation == "create_manual_account")
-			if in.Operation == "create_manual_account" {
-				result.Status = http.StatusCreated
-			}
 		}
 		if err == nil {
 			value, err = mcpAccount(ctx, tx, id)
@@ -467,10 +453,8 @@ func executeMCPAccountsWrite(ctx context.Context, conn *sql.DB, approved MCPWrit
 				value, err = transactions.GetTransfer(ctx, tx, id)
 			}
 		}
-		result.Status = http.StatusCreated
 	case "delete_transfer":
 		err = transactions.DeleteTransfer(ctx, tx, in.ID)
-		result.Status = http.StatusNoContent
 	case "create_payable", "update_payable":
 		var item payables.Payable
 		if in.Operation == "create_payable" {
@@ -481,7 +465,6 @@ func executeMCPAccountsWrite(ctx context.Context, conn *sql.DB, approved MCPWrit
 				initial = *req.InitialRemainingAmount
 			}
 			item, err = payables.Create(ctx, tx, payables.Kind(req.Kind), req.Name, req.TotalAmount, initial)
-			result.Status = http.StatusCreated
 		} else {
 			var req payableUpdateRequest
 			_ = json.Unmarshal(in.Data, &req)
@@ -496,7 +479,6 @@ func executeMCPAccountsWrite(ctx context.Context, conn *sql.DB, approved MCPWrit
 		}
 	case "delete_payable":
 		err = payables.Delete(ctx, tx, in.ID)
-		result.Status = http.StatusNoContent
 	case "create_payable_link":
 		var req payableLinkWriteRequest
 		_ = json.Unmarshal(in.Data, &req)
@@ -512,7 +494,6 @@ func executeMCPAccountsWrite(ctx context.Context, conn *sql.DB, approved MCPWrit
 				value = payableLinkDTO{ID: link.Link.ID, TransactionID: link.Link.TransactionID, LinkedAmount: money.CanonicalDecimal(link.Link.LinkedAmount), LinkedAt: link.Link.LinkedAt}
 			}
 		}
-		result.Status = http.StatusCreated
 	case "delete_payable_link":
 		var req payableUnlinkWriteRequest
 		_ = json.Unmarshal(in.Data, &req)
@@ -521,21 +502,8 @@ func executeMCPAccountsWrite(ctx context.Context, conn *sql.DB, approved MCPWrit
 		if err == nil && !found {
 			err = payables.ErrLinkNotFound
 		}
-		result.Status = http.StatusNoContent
 	default:
-		return result, errMCPWriteInput
+		return nil, errMCPWriteInput
 	}
-	if err != nil {
-		return MCPWriteResult{}, err
-	}
-	if value != nil {
-		result.Data, err = json.Marshal(value)
-		if err != nil {
-			return MCPWriteResult{}, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return MCPWriteResult{}, err
-	}
-	return result, nil
+	return value, err
 }

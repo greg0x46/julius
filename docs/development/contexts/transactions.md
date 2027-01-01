@@ -268,7 +268,7 @@ the posted one, so the movement still counts once
   transaction and belongs to the installation's owner. Without the header the
   legacy behavior remains: each POST creates a new entry.
 - Input limits on user-authored money and dates (`internal/httpapi/limits.go`),
-  shared by the REST handlers and the MCP write previews: a calendar day is
+  shared by the REST handlers and the MCP writes: a calendar day is
   between 1900-01-01 and 2100-12-31, and an amount is below 10^13 in absolute
   value with at most 4 decimal places. They cover manual transactions and
   transfers, manual-account opening balances and adjustments, payables,
@@ -536,13 +536,12 @@ Parity tests: `TestMCPFinancialReadsMatchHTTPFixtures`,
 ## MCP writes
 
 Manual creation/update/deletion, inclusion decisions and categorization are
-available through separately scoped MCP preparation tools. Each requires a
-Julius browser approval before writing. The adapter reuses `ledger.Service`,
-`ledger.OnIgnored` and existing validation, preserving exact decimals, persistent
+available through MCP tools behind `mcp:write`, which apply immediately. The
+adapter reuses the `ledger` `*WithQuerier` flows, `ledger.OnIgnored` and existing validation, preserving exact decimals, persistent
 creation idempotency, manual-only restrictions and cleanup. Installment category
-cascades show all IDs (maximum 100) and revalidate atomically; no arbitrary batch.
+cascades return all IDs (maximum 100) and apply atomically; no arbitrary batch.
 
-Tool inputs, approval contract, limits and synthetic dev validation:
+Tool inputs, write contract, limits and synthetic dev validation:
 [MCP financial writes](../mcp-tools.md#financial-writes).
 
 MCP also exposes manual account creation/full updates, native balance adjustments,
@@ -559,8 +558,8 @@ require active manual banks. `ledger.CreateManualTransferWithQuerier` creates al
 legs/fee and applies existing decisions atomically. Native principal stays outside
 reporting, fees remain ordinary expenses, and unlink preserves rows and decisions.
 `httpapi/mcp_accounts_writes.go` snapshots accounts, movements and links, then
-rechecks within the same serializable transaction as application. Tests:
+checks them within the same serializable transaction as the mutation. Tests:
 `TestMCPAccountsNativeBalancesAndOwnership`,
 `TestMCPTransfersPreserveCashAndReportOnlyFees`,
 `TestMCPAccountWritesRejectInvalidLinksAndRollback` (both dialects), and
-`TestMCPAccountsApprovalAndMutationShareTransaction`.
+`TestMCPAccountsCheckAndMutationShareTransaction`.

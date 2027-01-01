@@ -138,8 +138,10 @@ Inventory: [investments](contexts/investments.md),
 - Authentication is single-owner, separate from the encryption master key.
   Password reset revokes sessions without changing the key; a password cannot
   recover a lost key. HTTP access/security logs exclude financial payloads and
-  secrets. MCP uses the same financial services and requires scoped, fresh
-  owner approval for financial mutations.
+  secrets. MCP uses the same financial services. The owner approves access
+  once, when connecting; a connection with write access then applies changes,
+  deletions included, with no approval per change. This is deliberate: there is
+  no setting to bring per-change approval back.
 - Home reads backend timeline figures. Its exact client daily allowance is
   the minimum over day k of `max(0, min(balance_k, cash_now)) / k`,
   floored to cents (zero with no points). This is a

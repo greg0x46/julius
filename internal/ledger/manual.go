@@ -80,11 +80,8 @@ func (s *Service) CreateManualIdempotent(ctx context.Context, in transactions.Ma
 		}
 	}
 
-	id, err := transactions.CreateManual(ctx, tx, in)
+	id, err := CreateManualWithQuerier(ctx, tx, in, categoryID, s.OnIgnored)
 	if err != nil {
-		return transactions.Item{}, err
-	}
-	if err := ApplyNewTransactionDecisions(ctx, tx, id, categoryID, s.OnIgnored); err != nil {
 		return transactions.Item{}, err
 	}
 	if key != "" {
@@ -97,6 +94,16 @@ func (s *Service) CreateManualIdempotent(ctx context.Context, in transactions.Ma
 		return transactions.Item{}, err
 	}
 	return s.item(ctx, id)
+}
+
+// CreateManualWithQuerier inserts the lançamento and its decisions in the
+// caller's transaction and returns its id.
+func CreateManualWithQuerier(ctx context.Context, q transactions.Querier, in transactions.ManualInput, categoryID *string, onIgnored transactions.OnIgnoredHook) (string, error) {
+	id, err := transactions.CreateManual(ctx, q, in)
+	if err != nil {
+		return "", err
+	}
+	return id, ApplyNewTransactionDecisions(ctx, q, id, categoryID, onIgnored)
 }
 
 func manualFingerprint(in transactions.ManualInput, categoryID *string) (string, error) {
@@ -124,18 +131,22 @@ func (s *Service) UpdateManual(ctx context.Context, id string, in transactions.M
 	}
 	defer tx.Rollback()
 
-	if err := transactions.UpdateManual(ctx, tx, id, in); err != nil {
+	if err := UpdateManualWithQuerier(ctx, tx, id, in, categoryID); err != nil {
 		return transactions.Item{}, err
-	}
-	if categoryID != nil {
-		if _, err := categories.AssignManualWithQuerier(ctx, tx, id, *categoryID); err != nil {
-			return transactions.Item{}, err
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return transactions.Item{}, err
 	}
 	return s.item(ctx, id)
+}
+
+// UpdateManualWithQuerier participates in the caller's transaction.
+func UpdateManualWithQuerier(ctx context.Context, q transactions.Querier, id string, in transactions.ManualInput, categoryID *string) error {
+	if err := transactions.UpdateManual(ctx, q, id, in); err != nil || categoryID == nil {
+		return err
+	}
+	_, err := categories.AssignManualWithQuerier(ctx, q, id, *categoryID)
+	return err
 }
 
 // DeleteManual soft-deletes a manual or file-imported lançamento.

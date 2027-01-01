@@ -236,8 +236,20 @@ func Update(ctx context.Context, conn *sql.DB, id string, write Write) (Rule, er
 	}
 	defer tx.Rollback()
 
+	rule, err := UpdateWithQuerier(ctx, tx, id, write)
+	if err != nil {
+		return Rule{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Rule{}, err
+	}
+	return rule, nil
+}
+
+// UpdateWithQuerier participates in the caller's transaction.
+func UpdateWithQuerier(ctx context.Context, q Querier, id string, write Write) (Rule, error) {
 	now := time.Now().UTC()
-	res, err := tx.ExecContext(ctx, `
+	res, err := q.ExecContext(ctx, `
 		UPDATE automation_rules SET name = ?, is_active = ?, logic_operator = ?, updated_at = ? WHERE id = ?`,
 		write.Name, write.IsActive, string(write.LogicOperator), db.FormatTime(now), id,
 	)
@@ -247,26 +259,22 @@ func Update(ctx context.Context, conn *sql.DB, id string, write Write) (Rule, er
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Rule{}, ErrNotFound
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM automation_rule_conditions WHERE rule_id = ?`, id); err != nil {
+	if _, err := q.ExecContext(ctx, `DELETE FROM automation_rule_conditions WHERE rule_id = ?`, id); err != nil {
 		return Rule{}, err
 	}
-	if err := insertConditions(ctx, tx, id, write.Conditions); err != nil {
+	if err := insertConditions(ctx, q, id, write.Conditions); err != nil {
 		return Rule{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM automation_rule_actions WHERE rule_id = ?`, id); err != nil {
+	if _, err := q.ExecContext(ctx, `DELETE FROM automation_rule_actions WHERE rule_id = ?`, id); err != nil {
 		return Rule{}, err
 	}
-	if err := insertActions(ctx, tx, id, write.Actions); err != nil {
+	if err := insertActions(ctx, q, id, write.Actions); err != nil {
 		if db.IsForeignKeyViolation(err) {
 			return Rule{}, ErrInvalidActionTarget
 		}
 		return Rule{}, err
 	}
-
-	if err := tx.Commit(); err != nil {
-		return Rule{}, err
-	}
-	return Get(ctx, conn, id)
+	return Get(ctx, q, id)
 }
 
 // SetActive mirrors set_rule_active.
@@ -285,8 +293,8 @@ func SetActive(ctx context.Context, conn *sql.DB, id string, isActive bool) (Rul
 
 // Delete mirrors delete_rule (automation_rule_conditions cascades via the
 // schema's ON DELETE CASCADE).
-func Delete(ctx context.Context, conn *sql.DB, id string) error {
-	res, err := conn.ExecContext(ctx, `DELETE FROM automation_rules WHERE id = ?`, id)
+func Delete(ctx context.Context, q Querier, id string) error {
+	res, err := q.ExecContext(ctx, `DELETE FROM automation_rules WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}

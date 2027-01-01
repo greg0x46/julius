@@ -71,7 +71,7 @@ func TestInspectorClientInterop(t *testing.T) {
 		var result struct {
 			Tools []json.RawMessage `json:"tools"`
 		}
-		if err := json.Unmarshal(output, &result); err != nil || len(result.Tools) != 61 {
+		if err := json.Unmarshal(output, &result); err != nil || len(result.Tools) != 60 {
 			t.Fatalf("Inspector discovery: %s (%v)", output, err)
 		}
 	})

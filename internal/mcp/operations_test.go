@@ -140,11 +140,11 @@ func TestMCPOperationsScopesAndConsent(t *testing.T) {
 	if value["sync_ready"] != true {
 		t.Fatalf("readiness: %s", status.Data)
 	}
-	// Real consent rendering retains both financial approval and operation permissions.
+	// The consent page states what both write and operations allow.
 	o := &oauthServer{config: testConfig}
 	w := httptest.NewRecorder()
 	o.renderConsent(w, 200, grant{Scope: all}, "synthetic", "request", "", "", all)
-	for _, text := range []string{"Cada alteração financeira exige sua aprovação no Julius.", "sem uma nova aprovação por operação"} {
+	for _, text := range []string{"sem pedir nova aprovação", "sem uma nova aprovação por operação"} {
 		if !strings.Contains(w.Body.String(), text) {
 			t.Fatalf("missing consent: %s", text)
 		}
@@ -152,10 +152,10 @@ func TestMCPOperationsScopesAndConsent(t *testing.T) {
 	if strings.Contains(w.Body.String(), "Acesso somente para leitura.") {
 		t.Fatal("operations consent claims read-only")
 	}
-	// The stronger grant still permits ordinary financial-write preparation.
-	var preview writeToolOutput
-	if !callOperation(t, h, opsToken, "create_category", map[string]any{"data": map[string]any{"name": "Synthetic", "kind": "expense", "icon": "coffee", "color": "#2a78d6"}}, &preview) || preview.State != "pending" {
-		t.Fatalf("financial write scope regression: %+v", preview)
+	// The stronger grant still permits ordinary writes.
+	var out writeToolOutput
+	if !callOperation(t, h, opsToken, "create_category", map[string]any{"idempotency_key": "synthetic-key", "data": map[string]any{"name": "Synthetic", "kind": "expense", "icon": "coffee", "color": "#2a78d6"}}, &out) || out.State != "applied" {
+		t.Fatalf("financial write scope regression: %+v", out)
 	}
 }
 func TestMCPSyncOperations(t *testing.T) {
@@ -240,7 +240,7 @@ func TestMCPSyncOperations(t *testing.T) {
 		}
 		otherToken := operationsToken(t, store, mcpScope+" "+writeScope+" "+operationsScope)
 		if callOperation(t, h, otherToken, "get_operation_result", map[string]any{"request_id": first.RequestID}, nil) {
-			t.Fatal("receipt shared across tokens")
+			t.Fatal("receipt shared across connections")
 		}
 		for _, tc := range []struct {
 			name string

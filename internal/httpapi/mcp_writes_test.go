@@ -22,22 +22,42 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// writeKey returns a fresh idempotency key for the operations that require one.
+func writeKey(operation string) string {
+	if strings.HasPrefix(operation, "create_") || operation == "adjust_manual_account" {
+		return uuid.NewString()
+	}
+	return ""
+}
 func writePreview(t *testing.T, conn *sql.DB, operation, id string, data any) httpapi.MCPWritePreview {
 	t.Helper()
 	raw, _ := json.Marshal(data)
-	out, err := httpapi.PreviewMCPWrite(context.Background(), conn, httpapi.MCPWriteRequest{Operation: operation, ID: id, Data: raw})
+	out, err := httpapi.PreviewMCPWrite(context.Background(), conn, httpapi.MCPWriteRequest{Operation: operation, ID: id, Data: raw, IdempotencyKey: writeKey(operation)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return out
 }
+func allowWrite(context.Context, transactions.Querier) error { return nil }
+func executeWrite(ctx context.Context, conn *sql.DB, p httpapi.MCPWritePreview) (httpapi.MCPWriteOutcome, error) {
+	return httpapi.ExecuteMCPWrite(ctx, conn, p, allowWrite)
+}
 func applyWrite(t *testing.T, conn *sql.DB, p httpapi.MCPWritePreview) httpapi.MCPWriteResult {
 	t.Helper()
-	result, err := httpapi.ExecuteMCPWrite(context.Background(), conn, p)
-	if err != nil || result.Status >= 400 {
-		t.Fatalf("write %s: %+v %v", p.Request.Operation, result, err)
+	outcome, err := executeWrite(context.Background(), conn, p)
+	if err != nil || outcome.Result.Status >= 400 {
+		t.Fatalf("write %s: %+v %v", p.Request.Operation, outcome, err)
 	}
-	return result
+	return outcome.Result
+}
+
+// expectReplay repeats an applied write that carries an idempotency key.
+func expectReplay(t *testing.T, conn *sql.DB, p httpapi.MCPWritePreview) {
+	t.Helper()
+	outcome, err := executeWrite(context.Background(), conn, p)
+	if err != nil || !outcome.Replayed || len(outcome.Result.Data) == 0 {
+		t.Fatalf("replay of %s: %+v %v", p.Request.Operation, outcome, err)
+	}
 }
 func TestMCPWriteInstallmentPreviewAndRollback(t *testing.T) {
 	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
@@ -61,7 +81,7 @@ func TestMCPWriteInstallmentPreviewAndRollback(t *testing.T) {
 			t.Fatalf("inaccurate preview: %+v", p)
 		}
 		drop := dbtest.FailInserts(t, conn, "transaction_category_events", `NEW.transaction_id='`+p.AffectedIDs[1]+`'`)
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); err == nil {
+		if _, err = executeWrite(ctx, conn, p); err == nil {
 			t.Fatal("injected failure not reported")
 		}
 		var count int
@@ -77,13 +97,13 @@ func TestMCPWriteInstallmentPreviewAndRollback(t *testing.T) {
 				t.Fatalf("category/invariant differs: %+v %v", item, err)
 			}
 		}
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
+		if _, err = executeWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
 			t.Fatalf("stale bulk accepted: %v", err)
 		}
-		// A new sibling after preview must not silently enter the approved cascade.
+		// A new sibling after preview must not silently enter the cascade.
 		p = writePreview(t, conn, "assign_transaction_category", ids[0], map[string]any{"category_id": cat.ID})
 		planningExec(t, conn, `UPDATE financial_transactions SET description='Other purchase' WHERE id=?`, ids[1])
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
+		if _, err = executeWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
 			t.Fatalf("changed membership accepted: %v", err)
 		}
 	})

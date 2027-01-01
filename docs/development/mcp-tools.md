@@ -7,8 +7,8 @@ The `mcp:access` scope permits the read-only financial, planning and operational
 Financial read pages contain at most 200 items (default 50); results carry the HTTP status and the API payload in `data`.
 Request `scope=mcp:access mcp:write` for financial writes; the owner may grant
 less than requested on the consent page, and existing read-only grants gain no
-write permission. Write consent permits preparing changes,
-while each change still requires fresh owner approval in Julius.
+write permission. The owner approves write access once, at that page: write
+tools then save changes immediately, deletions included.
 Consent explicitly discloses financial reads. Existing grants with this scope
 also permit these reads; revoke them if that access is no longer wanted.
 Unknown scopes are rejected; missing required token scope returns 403 with an
@@ -58,7 +58,7 @@ FX errors carry native totals and coverage issues (currency, account, date and
 reason). Errors disclose no database details. Tool descriptions/results state
 calculation assumptions, including Modified Dietz, historical FX, zero assumed
 goal appreciation when history is too short, and current FX across projections.
-Financial writes require the separate approval flow below. No chats or inference calls are exposed.
+Financial writes require `mcp:write` and follow the rules below. No chats or inference calls are exposed.
 
 In **Configurações → Segurança → Clientes MCP**, inspect each connection's
 self-reported name, client ID, granted capabilities, authorization time, last
@@ -81,14 +81,19 @@ calls; calls already executing may finish. Open-browser mode and demo mode
 cannot manage authorizations or bypass access.
 
 Consent requests and authorization codes expire after five minutes; access
-tokens expire after one hour, without idle extension. A connection's maximum
-lifetime is 65 minutes from consent, bounding code exchange plus token lifetime;
-its token may expire earlier. Last use records successful credential validation
+tokens expire after one hour. A refresh token comes with each access token and
+renews it without a new consent. It is replaced on each use; send it with
+`grant_type=refresh_token`, `refresh_token`, `client_id` and, optionally,
+`resource` and `scope`. A connection expires after 90 days without a renewal and
+each renewal starts the 90 days again. A renewal never widens the access: it
+follows the permission currently set in settings. Reusing a replaced refresh
+token revokes the connection; see [security](../self-hosting/security.md#mcp-connections). Last use records successful credential validation
 on MCP requests, including discovery, and never extends expiry. Only SHA-256
 hashes of random credentials are stored. Grants and lifecycle history survive
-restarts; existing pre-upgrade tokens/codes without a connection must reauthorize.
+restarts. The upgrade that introduced direct writes revoked every connection
+approved for writing until then; those clients must be authorized again.
 Clients revoke their connection with form-encoded `POST /oauth/revoke`
-(`client_id` and `token`); repeating this is harmless and a different client's
+(`client_id` and `token`, the access or the refresh token); repeating this is harmless and a different client's
 token cannot be revoked through that request.
 
 Password change or `julius auth reset-password` revokes every MCP connection and
@@ -100,14 +105,14 @@ the database and encryption master key using the same guidance as other
 credentials, and authorize only clients whose identity and requested
 capabilities you recognize.
 
-Supported methods are public-client registration and authorization code with
-S256 PKCE. Client ID Metadata Documents are **not supported or advertised**;
+Supported methods are public-client registration, authorization code with
+S256 PKCE and rotating refresh tokens. Client ID Metadata Documents are **not supported or advertised**;
 clients must support Dynamic Client Registration. There are no client secrets,
-refresh tokens, implicit/password grants, device flow, OIDC identity tokens,
+implicit/password grants, device flow, OIDC identity tokens,
 registration-management API or browser CORS support. The consent page works
 without JavaScript, requires a bound anti-CSRF cookie and matching Origin, and
 cannot be framed. OAuth endpoints allow 120 requests/minute per instance and
-registration its own 20/minute; consent and write approval allow five failed
+registration its own 20/minute; the consent page allows five failed
 credential checks per minute (a success never counts) and one concurrent
 password hash. At most 1,000 clients may be registered per database; a full
 registry makes room by removing the oldest client that never completed an
@@ -126,19 +131,23 @@ Pluggy credentials and browser cookie are never issued to MCP clients.
 
 ## Financial writes
 
-Write tools prepare an immutable preview; they never commit on an MCP call.
-All require both `mcp:access` and `mcp:write`. Inputs are an optional `id` UUID
-(required for changes to an existing record; integrated investment accounts use
-`integrated:<source UUID>`), a typed `data` object with the
-body fields below, and `idempotency_key` for manual transaction creation.
-Discovery publishes the body fields and exact string amount schema.
+Write tools save the change on the call and return the final result. Julius asks
+for no approval per change; the MCP client may still ask you before it uses a
+tool, which is a setting of that client. All tools require both `mcp:access` and
+`mcp:write`; a read-only connection is always refused.
+
+Inputs are an optional `id` UUID (required for changes to an existing record;
+integrated investment accounts use `integrated:<source UUID>`), a typed `data`
+object with the body fields below and, for every `create_*` tool and
+`adjust_manual_account`, an `idempotency_key`. Discovery publishes the body
+fields and exact string amount schema.
 
 | Tool | `data` fields |
 |---|---|
-| `assign_transaction_category` | `category_id` (active UUID); includes every sibling installment in the preview |
+| `assign_transaction_category` | `category_id` (active UUID); applies to every sibling installment |
 | `set_transaction_inclusion` | `state`: `considered` or `ignored` |
-| `create_manual_transaction` | `account_id`, `description`, signed decimal-string `amount`, calendar `occurred_at` (`YYYY-MM-DD`), optional `category_id`; also requires top-level `idempotency_key` |
-| `update_manual_transaction` | Same body as creation, without an idempotency key; manual entries only |
+| `create_manual_transaction` | `account_id`, `description`, signed decimal-string `amount`, calendar `occurred_at` (`YYYY-MM-DD`), optional `category_id` |
+| `update_manual_transaction` | Same body as creation; manual entries only |
 | `delete_manual_transaction` | `{}`; manual entries only, soft delete |
 | `create_category` | `name`, `kind` (`expense`, `income`, `transfer`), `icon`, `color` from the Julius catalog palette |
 | `update_category` | At least one of `name`, `is_active`, `icon`, `color`; deactivate instead of delete |
@@ -170,7 +179,6 @@ Discovery publishes the body fields and exact string amount schema.
 | `delete_payable` | `{}`; deletes payable, plans and links, preserving real transactions |
 | `create_payable_link` | `payable_id`, `transaction_id`; one payable per transaction, eligible BRL outflow for debt or inflow for receivable |
 | `delete_payable_link` | `payable_id`; top-level `id` is the link ID; removes dependent settlements/allocations, preserving real transactions |
-| `get_write_result` | Top-level `request_id`; returns approval state and the final REST status/body |
 
 Investment monetary fields, quantities and prices are plain decimal strings (at
 most 64 characters, no exponent or JSON numbers). Manual records remain BRL,
@@ -181,12 +189,10 @@ for its manual holdings, and cash-only contribution/withdrawal/income/fee/tax
 records without changing provider cash. Transfers, reconciliation writes and
 asset-catalog management are not exposed by these tools.
 
-Investment approval captures the relevant custody ledgers, positions and links;
-up to 500 positions plus operations per affected custody, also subject to the
-256 KiB preview limit. The approval recheck and mutation share a serializable
-transaction. Invalid history (including negative cash or quantity) rolls back
-entirely. Replaying the same approval applies it once; a new tool call prepares
-a new owner approval, not a persistent investment creation idempotency key.
+An investment write reads the relevant custody ledgers, positions and links: up
+to 500 positions plus operations per affected custody, also subject to the
+256 KiB limit. Invalid history (including negative cash or quantity) rolls back
+entirely.
 
 For example, `create_manual_transaction` accepts:
 
@@ -194,90 +200,89 @@ For example, `create_manual_transaction` accepts:
 {"idempotency_key":"synthetic-entry-001","data":{"account_id":"<account UUID>","description":"Synthetic groceries","amount":"-42.501","occurred_at":"2026-10-01"}}
 ```
 
-1. Review the returned `preview`: affected identifiers/count, current objects,
-   requested fields and effects on reporting, balances and financial links.
-   Transfer-unlink previews include the other participants and exact native amounts;
-   those entries survive and resume their category/inclusion reporting decisions.
-   New records have no identifier until commit; account/obligation previews also
-   list existing accounts, linked transactions and dependent plans that are affected.
-2. Open `approval_url` in the owner's browser. The Julius page identifies the
-   requesting client, shows the exact request and effects, and requires fresh
-   owner credentials plus **Aprovar e aplicar alteração**. Never give the owner
-   password to the MCP client. A prompt instruction or a client boolean cannot
-   approve a write. Denial needs no password.
-3. Call `get_write_result` with `request_id`, using the exact original access
-   token. `pending` does not change data; `applied`, `denied` and `failed` are
-   terminal. A successful approval POST executes once, including concurrent
-   retries. Changed preview data requires a new preview and approval.
+A successful call returns:
 
-Manual transaction creation keys use the existing persistent owner idempotency
-contract: 8–128 printable ASCII characters without whitespace/commas; retry the same normalized
-payload with the same key, including after losing a response. A different
-payload with that key returns a 409 Problem. Domain failures retain sanitized
-REST Problems. A 503 can mean the write committed but its result could not be
-read back: inspect Julius before retrying; always reuse the creation key.
+| Field | Meaning |
+|---|---|
+| `state` | Always `applied` |
+| `operation` | The tool that ran |
+| `result` | HTTP-style `status` (200, 201 or 204) and the REST `data` of the record |
+| `affected_ids`, `affected_count` | Records the change touched, including new ones; the count also covers links, so it can differ from the list |
+| `before` | The data before the change: the records themselves, plus linked and referenced ones. Use it to explain the change or to enter the values again |
+| `effect` | Effect on reports, balances and links, in Portuguese |
+| `replayed` | `true` when the key had already been used: this is the first outcome, without `before`, and nothing was written again |
+
+Deletions cannot be undone through MCP. `before` lets a client create a similar
+record, with a new ID.
+
+**Errors.** Validation, domain and conflict failures are tool errors (`isError`)
+and say that nothing was written. If the message says the result could not be
+confirmed (503), or the call timed out, the change may have been saved: read the
+data before repeating.
+
+**Repeating a call.** `idempotency_key` takes 8–128 printable ASCII characters
+without whitespace or commas. Use a new key for each intended change, and the
+same key with the same arguments to repeat one: Julius returns the first outcome
+instead of writing again, also when the calls are simultaneous. The same key with
+different arguments is refused. Keys are shared by all connections and do not
+expire. Updates and deletions take no key: repeating them leaves the same state,
+or fails because the record is gone.
+
+**Simultaneous calls** run one after another. Each runs in one database
+transaction with its permission check, validation and every related change, so a
+failure leaves nothing partially saved. Revoking a connection, or reducing it to
+read-only, also stops calls still waiting.
 
 Manual operations refuse provider entries, archived accounts and prohibited
 investment/transfer links just like the UI. Category propagation uses the domain
-installment grouping, capped at 100 identifiers, and rechecks the preview in the
-same serializable transaction as all decisions/events. Scenario deletion also
-captures planned children and realization links and rechecks its preview inside the deletion transaction. Arbitrary batches and retroactive
+installment grouping, capped at 100 identifiers, in one transaction with all
+decisions/events. Scenario deletion also returns its planned children and
+realization links. Arbitrary batches and retroactive
 rule application are unavailable.
 Rules affect future arrivals/changed sync entries, respecting manual decisions.
 Ignoring cleans up payable, recurring and investment links without changing bank
 cash. Manual creation shares learned categorization, automation and exact money
 with the UI; updates/deletes retain the same service restrictions.
 
-Bodies are limited to 16 KiB; previews to 256 KiB; names to 200 characters,
+Bodies are limited to 16 KiB; the data involved in a change to 256 KiB; names to 200 characters,
 descriptions/condition values to 1,000, rule conditions to 20 and actions to 10.
 Amounts are plain decimal strings of at most 64 characters (no exponent).
 Transaction and adjustment amounts must be nonzero; opening balances and initial
 remaining amounts may be zero.
-Goal notes are limited to 4,000 characters. Approvals are instance-local, capped at 100, expire after five minutes and are
-lost on restart; final execution results remain for ten minutes. Use the same
-instance for tool calls and browser approval. Token revocation, expiry, password
-reset or disabling authentication prevents pending approval. Browser requests
-require same-origin POST and an HttpOnly/SameSite CSRF cookie; ordinary MCP calls
-cannot supply approval. There is no HTTP proxy or SQL tool.
+Goal notes are limited to 4,000 characters. There is no HTTP proxy or SQL tool.
 
 To validate in dev with synthetic data, create a manual BRL account in Julius,
-authorize a client with both scopes, prepare the example with that account UUID,
-and check that the account is unchanged until browser approval. Poll the result,
-repeat creation with the same key (one entry), categorize it, then update and
-delete it with separate approvals. A read-only client must fail every write;
-editing/deleting a synced entry must fail. Deny a request and verify it remains
-unchanged. These steps need no live provider credentials; synced restrictions
-and rollback faults are also covered by the integration tests.
+authorize a client with **Leitura e escrita** and call the example with that
+account UUID: the entry appears at once. Repeat the call with the same key (still
+one entry), categorize it, then update and delete it. A read-only client must
+fail every write; editing/deleting a synced entry must fail. These steps need no
+live provider credentials; synced restrictions and rollback faults are also
+covered by the integration tests.
 
-Account, transfer and payable writes recheck the entire preview inside the same
-serializable transaction as every mutation. Linking existing movements preserves
+Linking existing movements preserves
 provider balances and user decisions. Transfers exclude native principal from
 income/expense, retain both cash effects and keep explicit fees separate; no FX
 spread is inferred. Unlinking restores ordinary category/inclusion reporting.
 Payable totals remain derived and BRL-only. No provider settings or secrets are
-writable through these tools. Approval POST retries execute once. A new preparation
-and approval is a new operation: after a lost result or restart, inspect Julius
-before preparing another account, adjustment, manual transfer or payable creation.
+writable through these tools.
 
 To validate account and obligation writes in dev, use a synthetic owner and a
 client with both scopes; no provider connection is required:
 
-1. Prepare/approve `create_manual_account` twice with distinct synthetic names,
+1. Call `create_manual_account` twice with distinct synthetic names,
    `currency_code: "BRL"` and `opening_balance: "1000"`; retain the returned IDs.
    Rename one through `update_manual_account`, explicitly supplying all four fields.
-2. Prepare/approve `adjust_manual_account` with `amount: "0.001"` and a reason.
+2. Call `adjust_manual_account` with `amount: "0.001"` and a reason.
    Check the native balance increases exactly once, with no income/expense entry.
-3. Prepare `create_transfer` with `source` amount `"-50.001"`, `destination`
+3. Call `create_transfer` with `source` amount `"-50.001"`, `destination`
    amount `"50.001"`, and `fee` amount `"-1"` on the source account; each includes
-   account ID, description and `occurred_at: "2026-10-01"`. Before approval nothing
-   changes. After approval, both balances move, principal is excluded from reports
+   account ID, description and `occurred_at: "2026-10-01"`. Both balances move, principal is excluded from reports
    and only the fee is an expense. Unlink using `delete_transfer`; all entries remain.
 4. Create a `debt` payable for `"100"`, link the BRL debit using
    `create_payable_link`, and compare remaining amounts with Pendências. Unlink it
    with its returned link ID and `payable_id`; remaining returns to `"100"`.
-   Edit and delete the payable through separate approvals; real entries remain.
-5. A read-only client must fail these writes. Deny an adjustment and verify its
-   balance is unchanged. Wrong directions, unknown accounts, unequal same-currency
+   Edit and delete the payable; real entries remain.
+5. A read-only client must fail these writes. Wrong directions, unknown accounts, unequal same-currency
    transfer amounts and foreign-currency payable links must fail without mutation.
    Test foreign-account cash separately: USD movements retain USD; no inferred FX.
 
@@ -291,21 +296,21 @@ Standalone planning writes never change goal progress, realized totals or accoun
 To validate planning writes in dev, use a synthetic owner, a client authorized for
 both scopes and an expense category from Julius; no bank connection is required:
 
-1. Prepare `create_scenario` with `{"data":{"name":"Synthetic vehicle"}}`.
-   Approve in Julius, poll `get_write_result`, and keep the returned scenario ID.
-2. Prepare `create_planned_transaction` with that top-level `scenario_id` and
+1. Call `create_scenario` with
+   `{"idempotency_key":"synthetic-scenario-1","data":{"name":"Synthetic vehicle"}}`
+   and keep the returned scenario ID.
+2. Call `create_planned_transaction` with that top-level `scenario_id` and
    `data` containing `description`, `amount: "-20000.001"` and a future
-   `projected_at`. Approve and poll. Call `get_timeline` for that date range
+   `projected_at`. Call `get_timeline` for that date range
    with `reference_date` today: compare omitted IDs with `scenario_ids: [id]`.
    Only the selected simulation should include the planned expense.
-3. Rename and then delete the scenario with separate approvals. Denying deletion
-   must retain it; approving must remove its planned events and preserve all real
-   transactions. A changed preview requires a new request.
+3. Rename and then delete the scenario. Deleting must remove its planned events
+   and preserve all real transactions.
 4. Create/edit a goal (`invested_value`, positive `target_amount`, optional future
    `target_date`) and compare `list_goals` with Metas. Create/edit an active monthly
    recurring expense with the category ID and compare its schedule/occurrences with
    Recorrências and `list_projection_events`. Derived progress, calendar clamping
-   and reconciliation must match. Delete each with separate approvals.
+   and reconciliation must match. Delete each.
 5. A read-only client must fail these writes. Invalid decimal strings/dates,
    stale IDs and planned transaction IDs belonging to another scenario must fail
    without mutation. Recurrence deletion must fail while targeted by automation.
@@ -324,28 +329,25 @@ To validate in dev with a synthetic owner and no bank connection:
 2. Connect a client supporting Dynamic Client Registration, follow the consent
    page, and choose **Negar acesso**: no access token should be issued.
 3. Connect again, review the details, enter the synthetic owner's credentials
-   and choose **Autorizar acesso** (read-only is preselected). Discovery should list the eight financial read tools, operational tools and guarded financial write tools.
+   and choose **Autorizar acesso** (read-only is preselected). Discovery should list the eight financial read tools, operational tools and financial write tools.
    Call `list_goals` with `{}` and `get_timeline` with today's `from`, `to` and
    `reference_date`; empty synthetic data should return empty lists/zero BRL
    figures. With a synthetic investment and dated goal, compare portfolio and
    goal figures with Investimentos and Metas. Create a hypothetical scenario:
    it must affect only calls selecting its ID, including if marked active.
-4. With `mcp:access mcp:write`, prepare and approve `create_investment_account`
+4. With `mcp:access mcp:write`, call `create_investment_account`
    with a synthetic name, then `create_investment_position` in that custody
-   with a synthetic asset name and today's `occurred_on`. Approve a `deposit`
+   with a synthetic asset name and today's `occurred_on`. Record a `deposit`
    of `100`, then a `buy` of quantity `3` at unit price `10`, fees `0.1` and
    taxes `0.2`, then a `sell` of quantity `1` at `12`, fees `0.2` and taxes
    `0.3`. Inspect Investimentos: quantity is `2`, cost is `20.2` and cash is
    `81.2`. Record a `valuation` of `24` for the position and compare
    `get_investment_portfolio` with the page: yield is `5.2`, costs `0.8`.
    Before valuation, unavailable period values follow the existing quote
-   coverage rules. Reject a prepared deletion: the operation remains. Approve
-   deletion of the sale and replay that approval: it applies once. An attempted
+   coverage rules. Delete the sale: the result returns it in `before`. An attempted
    sale of more units than held must fail without changing any record.
    Provider ownership can additionally be checked with synthetic synced fixtures
    in the automated tests; no live provider credentials are needed.
-   Pace approvals within the existing limit of five owner login attempts per
-   minute; wait for the next minute after a 429 response.
 5. Revoke the access token through `/oauth/revoke`, then verify the same token
    gets 401. Repeat authorization and reset the synthetic owner's password;
    that token should also get 401. Open mode must reject authorization.
@@ -355,7 +357,7 @@ To validate in dev with a synthetic owner and no bank connection:
 Authorize with `scope=mcp:access mcp:write mcp:operations` to request network
 operations. Existing read-only and financial-write tokens gain no operations
 permission. OAuth consent explicitly authorizes maintenance requests without a
-new approval per operation; financial changes still require their own approval.
+new approval per operation.
 No tool reads credentials, raw provider payloads, environment variables or keys,
 or accepts arbitrary commands or configuration changes.
 
@@ -366,7 +368,7 @@ or accepts arbitrary commands or configuration changes.
 | `get_sync_run` | Required `id` UUID; optional `limit`, `offset` page the safe failures, alongside run status; excludes file imports |
 | `request_sync` | Required `idempotency_key`; optional active Pluggy `source_id` UUID, omitted for all active connections; returns a receipt and queued run IDs |
 | `request_quote_refresh` | Required `idempotency_key`; returns a running receipt immediately; no `source_id` |
-| `get_operation_result` | Required `request_id` UUID; poll using the same operations-scoped access token |
+| `get_operation_result` | Required `request_id` UUID; poll from the same connection, with the operations scope |
 
 Read tools require only `mcp:access`; requests and receipt polling require all
 three scopes. Results use `status` and JSON `data`; request receipts add
@@ -390,7 +392,7 @@ Use an 8–128 character printable ASCII `idempotency_key`, without spaces or
 commas. Retrying the same key and arguments returns the same receipt, including
 a terminal failure; changed arguments are rejected. A deliberate new attempt
 needs a new key. At most 100 receipts are retained per server process for one
-hour (running work is retained until it finishes), bound to the original token.
+hour (running work is retained until it finishes), bound to the connection, so they survive token renewal.
 Receipts and their retry protection do not survive restart or move between
 instances. If a receipt is unavailable, inspect durable `list_sync_runs` and
 `get_operations_status` before requesting again; keep retries on the same

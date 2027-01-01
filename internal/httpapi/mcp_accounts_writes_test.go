@@ -45,14 +45,13 @@ func mcpCount(t *testing.T, conn *sql.DB, table string, want int) {
 func mcpRejected(t *testing.T, conn *sql.DB, op, id string, data any) {
 	t.Helper()
 	raw, _ := json.Marshal(data)
-	if _, err := httpapi.PreviewMCPWrite(context.Background(), conn, httpapi.MCPWriteRequest{Operation: op, ID: id, Data: raw}); err == nil {
+	if _, err := httpapi.PreviewMCPWrite(context.Background(), conn, httpapi.MCPWriteRequest{Operation: op, ID: id, Data: raw, IdempotencyKey: writeKey(op)}); err == nil {
 		t.Fatalf("accepted invalid %s: %s", op, raw)
 	}
 }
 
 func TestMCPAccountsNativeBalancesAndOwnership(t *testing.T) {
 	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
-		ctx := context.Background()
 		data := mcpAccountData("USD", "100.1234")
 		id := planningResultID(t, applyWrite(t, conn, writePreview(t, conn, "create_manual_account", "", data)))
 		data["name"] = "Synthetic dollars"
@@ -62,9 +61,7 @@ func TestMCPAccountsNativeBalancesAndOwnership(t *testing.T) {
 		p := writePreview(t, conn, "adjust_manual_account", id, map[string]any{"amount": "-0.0001", "description": "Synthetic correction"})
 		applyWrite(t, conn, p)
 		mcpBalance(t, conn, id, "100.1233")
-		if _, err := httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
-			t.Fatalf("replayed adjustment: %v", err)
-		}
+		expectReplay(t, conn, p)
 		mcpCount(t, conn, "account_balance_adjustments", 1)
 		data["currency_code"] = "BRL"
 		mcpRejected(t, conn, "update_manual_account", id, data)
@@ -138,9 +135,7 @@ func TestMCPTransfersPreserveCashAndReportOnlyFees(t *testing.T) {
 		if err != nil || len(report.Totals) != 1 || report.Totals[0].CurrencyCode != "BRL" || !decimal.RequireFromString(report.Totals[0].Inflow).IsZero() || report.Totals[0].Outflow != "2.0001" {
 			t.Fatalf("principal leaked into reporting: %+v %v", report.Totals, err)
 		}
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
-			t.Fatalf("replayed manual transfer: %v", err)
-		}
+		expectReplay(t, conn, p)
 		mcpCount(t, conn, "financial_transactions", 3)
 		linked := map[string]any{"source_transaction_id": transfer.Source.TransactionID, "destination_transaction_id": transfer.Destination.TransactionID, "fee_transaction_id": transfer.Fee.TransactionID}
 		mcpRejected(t, conn, "create_transfer", "", linked)
@@ -243,7 +238,7 @@ func TestMCPAccountWritesRejectInvalidLinksAndRollback(t *testing.T) {
 		data := map[string]any{"source": mcpMovement(source, "-10"), "destination": mcpMovement(dest, "10")}
 		p := writePreview(t, conn, "create_transfer", "", data)
 		drop := dbtest.FailInserts(t, conn, "transfer_transaction_links", "NEW.role='destination'")
-		if _, err := httpapi.ExecuteMCPWrite(ctx, conn, p); err == nil {
+		if _, err := executeWrite(ctx, conn, p); err == nil {
 			t.Fatal("failure not injected")
 		}
 		mcpCount(t, conn, "financial_transactions", 0)
@@ -276,7 +271,7 @@ func TestMCPAccountWritesRejectInvalidLinksAndRollback(t *testing.T) {
 		payment := create(source, "-10")
 		p = writePreview(t, conn, "create_payable_link", "", map[string]any{"payable_id": debt, "transaction_id": payment})
 		drop = dbtest.FailInserts(t, conn, "scenario_realizations", "")
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); err == nil {
+		if _, err = executeWrite(ctx, conn, p); err == nil {
 			t.Fatal("settlement failure not injected")
 		}
 		mcpCount(t, conn, "payable_transaction_links", 0)
@@ -287,7 +282,7 @@ func TestMCPAccountWritesRejectInvalidLinksAndRollback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
+		if _, err = executeWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
 			t.Fatalf("stale cascade accepted: %v", err)
 		}
 
@@ -306,7 +301,7 @@ func TestMCPAccountWritesRejectInvalidLinksAndRollback(t *testing.T) {
 	})
 }
 
-func TestMCPAccountsApprovalAndMutationShareTransaction(t *testing.T) {
+func TestMCPAccountsCheckAndMutationShareTransaction(t *testing.T) {
 	ctx := context.Background()
 	conn := dbtest.OpenSQLite(t)
 	account := planningCash(t, conn, "BRL", "100")
@@ -320,18 +315,18 @@ func TestMCPAccountsApprovalAndMutationShareTransaction(t *testing.T) {
 	guarded := sql.OpenDB(interceptor)
 	guarded.SetMaxOpenConns(1)
 	defer guarded.Close()
-	if result, err := httpapi.ExecuteMCPWrite(ctx, guarded, p); err != nil || result.Status >= 400 {
+	if result, err := executeWrite(ctx, guarded, p); err != nil || result.Result.Status >= 400 {
 		t.Fatalf("atomic execution: %+v %v", result, err)
 	}
 	if interceptor.begins != 1 {
 		t.Fatalf("expected single transaction: %d", interceptor.begins)
 	}
 	mcpBalance(t, conn, account, "100.01")
-	// An account change between review and approval invalidates the adjustment.
+	// An account change between the preview and the write invalidates it.
 	p = writePreview(t, conn, "adjust_manual_account", account, map[string]any{"amount": "1", "description": "Synthetic"})
 
 	planningExec(t, conn, `UPDATE financial_accounts SET name='Changed' WHERE id=?`, account)
-	if _, err := httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
+	if _, err := executeWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
 		t.Fatalf("stale account: %v", err)
 	}
 }

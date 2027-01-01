@@ -207,29 +207,35 @@ func DeleteManual(ctx context.Context, conn *sql.DB, transactionID string, onIgn
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE financial_transactions SET id = id WHERE id = ?`, transactionID); err != nil {
+	if err := DeleteManualWithQuerier(ctx, tx, transactionID, onIgnored); err != nil {
 		return err
 	}
-	origin, provider, err := transactionSource(ctx, tx, transactionID)
+	return tx.Commit()
+}
+
+// DeleteManualWithQuerier participates in the caller's transaction.
+func DeleteManualWithQuerier(ctx context.Context, q Querier, transactionID string, onIgnored OnIgnoredHook) error {
+	if _, err := q.ExecContext(ctx, `UPDATE financial_transactions SET id = id WHERE id = ?`, transactionID); err != nil {
+		return err
+	}
+	origin, provider, err := transactionSource(ctx, q, transactionID)
 	if err != nil {
 		return err
 	}
 	if !Deletable(origin, provider) {
 		return ErrNotManual
 	}
-	if err := requireNoInvestmentLinks(ctx, tx, transactionID); err != nil {
+	if err := requireNoInvestmentLinks(ctx, q, transactionID); err != nil {
 		return err
 	}
-	if err := detachTransaction(ctx, tx, transactionID, onIgnored); err != nil {
+	if err := detachTransaction(ctx, q, transactionID, onIgnored); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx,
+	_, err = q.ExecContext(ctx,
 		`UPDATE financial_transactions SET deleted_at = ? WHERE id = ?`,
 		db.FormatTime(time.Now()), transactionID,
-	); err != nil {
-		return err
-	}
-	return tx.Commit()
+	)
+	return err
 }
 
 // detachTransaction undoes what a movement about to be deleted is linked to.

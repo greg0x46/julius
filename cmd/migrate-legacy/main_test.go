@@ -215,7 +215,7 @@ func TestConversionKindsCoverBaseline(t *testing.T) {
 		if err := rows.Scan(&table, &col, &kind); err != nil {
 			t.Fatal(err)
 		}
-		if expected := kinds[kind]; expected != "" && table != "goose_db_version" && table != "goals" && table != "oauth_clients" && table != "oauth_grants" && table != "mcp_authorizations" && table != "recurrence_suggestion_decisions" && table != "manual_investment_movements" {
+		if expected := kinds[kind]; expected != "" && table != "goose_db_version" && table != "goals" && table != "oauth_clients" && table != "oauth_grants" && table != "mcp_authorizations" && table != "oauth_refresh_tokens" && table != "mcp_write_idempotency" && table != "recurrence_suggestion_decisions" && table != "manual_investment_movements" {
 			key := table + "." + col
 			seen[key] = true
 			if columnKinds[key] != expected {

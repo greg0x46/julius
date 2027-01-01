@@ -79,11 +79,11 @@ not round either side ([policy](../monetary-precision.md)).
 
 ## MCP writes
 
-MCP can prepare rule creation, replacement (including activation state) and
-deletion, with fresh owner approval in Julius. It shares REST rule validation
+MCP creates, replaces (including activation state) and deletes rules directly
+with `mcp:write`. It shares REST rule validation
 and `automation` stores. Retroactive application is rejected; this avoids the
 REST rule-save/retroactive-apply split boundary. Prior decisions survive rule
 deletion, and future/changed sync entries keep the existing precedence.
 
-Tool inputs, approval contract, limits and synthetic dev validation:
+Tool inputs, write contract, limits and synthetic dev validation:
 [MCP financial writes](../mcp-tools.md#financial-writes).

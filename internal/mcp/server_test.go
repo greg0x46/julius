@@ -161,7 +161,7 @@ func TestProtocolLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		result, err := session.ListTools(ctx, &sdk.ListToolsParams{})
-		if err != nil || len(result.Tools) != 61 {
+		if err != nil || len(result.Tools) != 60 {
 			t.Fatalf("tool discovery: %v %v", result, err)
 		}
 		readOnly := 0
@@ -173,8 +173,8 @@ func TestProtocolLifecycle(t *testing.T) {
 				t.Fatalf("untyped tool: %s", tool.Name)
 			}
 		}
-		if readOnly != 18 {
-			t.Fatalf("read-only tool annotations: got %d, want 18", readOnly)
+		if readOnly != 17 {
+			t.Fatalf("read-only tool annotations: got %d, want 17", readOnly)
 		}
 		read, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "list_goals", Arguments: map[string]any{}})
 		if err != nil || read.IsError || read.StructuredContent == nil {

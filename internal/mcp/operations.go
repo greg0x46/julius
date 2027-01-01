@@ -27,7 +27,7 @@ type Operations struct {
 }
 
 type operationInput struct {
-	IdempotencyKey string `json:"idempotency_key" jsonschema:"8-128 printable ASCII characters, no spaces or commas. Reuse the same key and arguments on retries for one hour, within this server process and access token."`
+	IdempotencyKey string `json:"idempotency_key" jsonschema:"8-128 printable ASCII characters, no spaces or commas. Reuse the same key and arguments on retries for one hour, within this server process and connection."`
 	SourceID       string `json:"source_id,omitempty" jsonschema:"Sync only: optional active Pluggy connection UUID; omitted means all active connections."`
 }
 type operationOutput struct {
@@ -87,7 +87,7 @@ func (o *oauthServer) registerOperations(server *sdk.Server, ops Operations) {
 		})
 	}
 	for _, name := range []string{"request_sync", "request_quote_refresh"} {
-		operationTool(server, name, "Request maintenance, requiring mcp:access mcp:write mcp:operations. OAuth consent authorizes this action without a separate financial approval. Required idempotency_key prevents duplicate retries for one hour in this process/token. Poll get_operation_result. Sync queues durable run IDs for get_sync_run; quotes use the shared scheduler/REST guard, provider cache and retry policy. source_id is sync-only. Never changes schedules or configuration.", false, func(ctx context.Context, in operationInput) (operationOutput, error) {
+		operationTool(server, name, "Request maintenance, requiring mcp:access mcp:write mcp:operations. OAuth consent authorizes this action. Required idempotency_key prevents duplicate retries for one hour in this process/connection. Poll get_operation_result. Sync queues durable run IDs for get_sync_run; quotes use the shared scheduler/REST guard, provider cache and retry policy. source_id is sync-only. Never changes schedules or configuration.", false, func(ctx context.Context, in operationInput) (operationOutput, error) {
 			identity, _ := ctx.Value(writeContextKey{}).(writeIdentity)
 			if !canOperate(identity.Scope) {
 				return operationOutput{}, errors.New("mcp:write and mcp:operations scopes required")
@@ -103,7 +103,7 @@ func (o *oauthServer) registerOperations(server *sdk.Server, ops Operations) {
 					delete(receipts, id)
 					continue
 				}
-				if r.Owner == identity.Hash && r.Input.IdempotencyKey == in.IdempotencyKey {
+				if r.Owner == identity.Authorization && r.Input.IdempotencyKey == in.IdempotencyKey {
 					if r.Operation != name || r.Input != in {
 						return operationOutput{}, errors.New("idempotency key already used with different arguments")
 					}
@@ -136,7 +136,7 @@ func (o *oauthServer) registerOperations(server *sdk.Server, ops Operations) {
 				}
 			}
 			id := uuid.NewString()
-			receipt := &operationReceipt{Owner: identity.Hash, Operation: name, Input: in, Expires: now.Add(time.Hour), Output: operationOutput{RequestID: id, State: "running"}}
+			receipt := &operationReceipt{Owner: identity.Authorization, Operation: name, Input: in, Expires: now.Add(time.Hour), Output: operationOutput{RequestID: id, State: "running"}}
 			receipts[id] = receipt
 			if name == "request_sync" {
 				result := httpapi.MCPRequestSync(ctx, o.store.DB, in.SourceID)
@@ -171,7 +171,7 @@ func (o *oauthServer) registerOperations(server *sdk.Server, ops Operations) {
 			return receipt.Output, nil
 		})
 	}
-	operationTool(server, "get_operation_result", "Poll an operation receipt using the exact original access token and operations scopes. Process-local receipts expire after one hour; after restart inspect durable sync history/last_quote_refresh before deciding to request new work. accepted means queued, not synchronized; finished quotes may still report failed, partial or deferred. Quote history backfill runs separately.", true, func(ctx context.Context, in struct {
+	operationTool(server, "get_operation_result", "Poll an operation receipt from the same connection with operations scopes. Process-local receipts expire after one hour; after restart inspect durable sync history/last_quote_refresh before deciding to request new work. accepted means queued, not synchronized; finished quotes may still report failed, partial or deferred. Quote history backfill runs separately.", true, func(ctx context.Context, in struct {
 		RequestID string `json:"request_id"`
 	}) (operationOutput, error) {
 		identity, _ := ctx.Value(writeContextKey{}).(writeIdentity)
@@ -184,7 +184,7 @@ func (o *oauthServer) registerOperations(server *sdk.Server, ops Operations) {
 		mu.Lock()
 		defer mu.Unlock()
 		receipt := receipts[in.RequestID]
-		if receipt == nil || receipt.Owner != identity.Hash || (receipt.Output.State != "running" && !time.Now().Before(receipt.Expires)) {
+		if receipt == nil || receipt.Owner != identity.Authorization || (receipt.Output.State != "running" && !time.Now().Before(receipt.Expires)) {
 			return operationOutput{}, errors.New("operation unavailable or expired")
 		}
 		return receipt.Output, nil

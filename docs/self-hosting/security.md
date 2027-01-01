@@ -34,10 +34,10 @@ Julius sets these headers on every response (the interface, `/api`, `/health`,
 | `Content-Security-Policy` | Same-origin only, no inline scripts, no framing (`frame-ancestors 'none'`), `base-uri 'none'`, `object-src 'none'`, `form-action 'self'`. The interface also loads its brand font from `fonts.googleapis.com` and `fonts.gstatic.com`. |
 | `Strict-Transport-Security` | `max-age=31536000`, only when `JULIUS_PUBLIC_URL` is HTTPS |
 
-The OAuth consent pages and `/mcp` send an even stricter policy
+The OAuth consent page and `/mcp` send an even stricter policy
 (`default-src 'none'`) that replaces the default. `Referrer-Policy` must stay
 `same-origin`: with `no-referrer` browsers send `Origin: null` on the consent
-forms and Julius rejects them.
+form and Julius rejects it.
 
 Keep the proxy from removing or weakening these headers. It may add more, such
 as `Strict-Transport-Security` with `includeSubDomains`, once every subdomain
@@ -92,8 +92,8 @@ out. When the budget is spent, Julius answers `429` with `Retry-After: 60`
 without checking the password, even a correct one. Changing the password
 under **Configurações** has a separate budget (five failed current-password
 checks per minute for each session), so guesses at the login form cannot block
-it. The consent and write-approval pages for MCP clients use one shared budget
-of five failed checks per minute.
+it. The consent page for MCP clients has its own budget of five failed checks per
+minute.
 
 This does not fully protect against lockout. Anyone who knows your e-mail
 address can keep sending wrong passwords, and while they do you get `429` for
@@ -104,6 +104,27 @@ Julius, which clears the counters.
 `./julius auth reset-password` does not clear them; it only replaces the
 password and revokes all sessions. For an instance on the public internet, add
 rate limiting or an access gate at the reverse proxy.
+
+### MCP connections
+
+You approve an MCP client once, when it connects. With **Somente leitura** it
+can never change data. With **Leitura e escrita** it creates, changes and
+deletes data immediately, with no further approval in Julius. A mistake by the
+AI assistant, or a malicious instruction in a text it reads, can therefore
+change or delete your data. Grant write access only to clients you trust, and
+keep [backups](upgrading.md#back-up).
+
+Access tokens last one hour. Refresh tokens renew them and are replaced on each
+use; the connection ends after 90 days without a renewal and has no maximum
+age. Julius stores only hashes of both. If a refresh token that was already
+replaced is used again, Julius revokes the connection and logs
+`oauth.refresh.reused`. Two exceptions avoid cutting off a legitimate client:
+renewals within 30 seconds of each other, and a repeated renewal whose first
+response was never used.
+
+Revoke a connection in **Configurações → Segurança → Clientes MCP**. Revoking
+blocks its next call and renewal but does not undo saved changes. Changing the
+password revokes every connection.
 
 ### MCP client registry
 

@@ -28,7 +28,7 @@ func plannedPreview(t *testing.T, conn *sql.DB, op, parent, id string, data any)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := httpapi.PreviewMCPWrite(context.Background(), conn, httpapi.MCPWriteRequest{Operation: op, ID: id, ScenarioID: parent, Data: raw})
+	p, err := httpapi.PreviewMCPWrite(context.Background(), conn, httpapi.MCPWriteRequest{Operation: op, ID: id, ScenarioID: parent, Data: raw, IdempotencyKey: writeKey(op)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestMCPPlanningWriteScenarioLifecycle(t *testing.T) {
 		if err != nil || s.Name != "Synthetic car" || s.IsActive || s.Kind != scenarios.KindStandalone {
 			t.Fatalf("scenario: %+v %v", s, err)
 		}
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
+		if _, err = executeWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
 			t.Fatalf("stale rename: %v", err)
 		}
 		data := map[string]any{"description": "Synthetic purchase", "amount": "-20000.1234", "projected_at": "2026-11-10"}
@@ -145,7 +145,7 @@ func TestMCPPlanningWriteGoalsAndRecurrences(t *testing.T) {
 		data["day_of_month"] = 15
 		data["amount"] = "1600.001"
 		applyWrite(t, conn, writePreview(t, conn, "update_recurring_commitment", id, data))
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
+		if _, err = executeWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
 			t.Fatalf("stale schedule accepted: %v", err)
 		}
 		links, err := scenarios.ListRealizations(ctx, conn, id)
@@ -193,20 +193,20 @@ func TestMCPPlanningWriteValidationAndScope(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, in := range []httpapi.MCPWriteRequest{
-			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"-1"}`)},
-			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","contribution_day":0}`)},
-			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","contribution_day":45}`)},
-			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"unknown","target_amount":"1"}`)},
-			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","target_date":"2026-02-30"}`)},
-			{Operation: "create_goal", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":1}`)},
+			{Operation: "create_goal", IdempotencyKey: "synthetic-key", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"-1"}`)},
+			{Operation: "create_goal", IdempotencyKey: "synthetic-key", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","contribution_day":0}`)},
+			{Operation: "create_goal", IdempotencyKey: "synthetic-key", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","contribution_day":45}`)},
+			{Operation: "create_goal", IdempotencyKey: "synthetic-key", Data: json.RawMessage(`{"name":"Synthetic","metric":"unknown","target_amount":"1"}`)},
+			{Operation: "create_goal", IdempotencyKey: "synthetic-key", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":"1","target_date":"2026-02-30"}`)},
+			{Operation: "create_goal", IdempotencyKey: "synthetic-key", Data: json.RawMessage(`{"name":"Synthetic","metric":"invested_value","target_amount":1}`)},
 			{Operation: "delete_goal", ID: uuid.NewString(), Data: json.RawMessage(`{}`)},
 			{Operation: "delete_scenario", ID: recurring.ID, Data: json.RawMessage(`{}`)},
 			{Operation: "update_scenario", ID: s.ID, Data: json.RawMessage(`{"name":"New","is_active":true}`)},
-			{Operation: "create_planned_transaction", ScenarioID: s.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":"0","projected_at":"2026-01-01"}`)},
-			{Operation: "create_planned_transaction", ScenarioID: s.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":"1e9","projected_at":"2026-01-01"}`)},
-			{Operation: "create_planned_transaction", ScenarioID: s.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":1,"projected_at":"2026-01-01"}`)},
-			{Operation: "create_planned_transaction", ScenarioID: s.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":"1","projected_at":"2026-02-30"}`)},
-			{Operation: "create_planned_transaction", ScenarioID: recurring.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":"1","projected_at":"2026-01-01"}`)},
+			{Operation: "create_planned_transaction", IdempotencyKey: "synthetic-key", ScenarioID: s.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":"0","projected_at":"2026-01-01"}`)},
+			{Operation: "create_planned_transaction", IdempotencyKey: "synthetic-key", ScenarioID: s.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":"1e9","projected_at":"2026-01-01"}`)},
+			{Operation: "create_planned_transaction", IdempotencyKey: "synthetic-key", ScenarioID: s.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":1,"projected_at":"2026-01-01"}`)},
+			{Operation: "create_planned_transaction", IdempotencyKey: "synthetic-key", ScenarioID: s.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":"1","projected_at":"2026-02-30"}`)},
+			{Operation: "create_planned_transaction", IdempotencyKey: "synthetic-key", ScenarioID: recurring.ID, Data: json.RawMessage(`{"description":"Synthetic","amount":"1","projected_at":"2026-01-01"}`)},
 			{Operation: "delete_planned_transaction", ScenarioID: other.ID, ID: st.ID, Data: json.RawMessage(`{}`)},
 			{Operation: "delete_planned_transaction", ScenarioID: s.ID, ID: uuid.NewString(), Data: json.RawMessage(`{}`)},
 			{Operation: "delete_scenario", ID: s.ID, Data: json.RawMessage(`{"force":true}`)},
@@ -220,7 +220,7 @@ func TestMCPPlanningWriteValidationAndScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
+		if _, err = executeWrite(ctx, conn, p); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
 			t.Fatalf("stale cascade accepted: %v", err)
 		}
 	})
@@ -245,7 +245,7 @@ func TestMCPPlanningWriteInvalidRecurrence(t *testing.T) {
 			data := map[string]any{"name": "Synthetic rent", "kind": "expense", "amount": "100.001", "category_id": cat.ID, "cadence": "monthly", "day_of_month": 1, "start_date": "2026-01-01", "is_active": true}
 			data[bad.field] = bad.value
 			raw, _ := json.Marshal(data)
-			if _, err := httpapi.PreviewMCPWrite(ctx, conn, httpapi.MCPWriteRequest{Operation: "create_recurring_commitment", Data: raw}); err == nil {
+			if _, err := httpapi.PreviewMCPWrite(ctx, conn, httpapi.MCPWriteRequest{Operation: "create_recurring_commitment", IdempotencyKey: "synthetic-key", Data: raw}); err == nil {
 				t.Fatalf("invalid recurrence accepted: %+v", bad)
 			}
 		}

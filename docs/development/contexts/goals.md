@@ -202,15 +202,14 @@ Tool inputs, output bounds and dev validation: [MCP tool reference](../mcp-tools
 
 ## MCP writes
 
-`create_goal`, `update_goal` and `delete_goal` require `mcp:write` plus fresh
-owner approval in Julius. Creation/editing use the existing goal request
-conversion, `goals.Create`/`Update` and REST formatter; updates replace fields.
-Positive exact BRL targets and calendar dates are validated before preview.
+`create_goal`, `update_goal` and `delete_goal` require `mcp:write` and
+apply immediately. Creation/editing use the existing goal request
+conversion, `goals.CreateWithQuerier`/`UpdateWithQuerier` and REST formatter; updates replace fields.
+Positive exact BRL targets and calendar dates are validated first.
 Progress and target-date projections stay derived from realized investments.
-Deleting a goal removes only its target. Stored before-state is rechecked before
-application; `contribution_day` is optional, and activating a goal is only possible in
+Deleting a goal removes only its target. The previous goal is returned; `contribution_day` is optional, and activating a goal is only possible in
 the app; unknown IDs fail safely. Notes are bounded to 4,000 characters.
 
 Synthetic lifecycle, exact amount, derived progress, stale/invalid input and
-OAuth/approval tests: `internal/httpapi/mcp_planning_writes_test.go` and
+OAuth tests: `internal/httpapi/mcp_planning_writes_test.go` and
 `internal/mcp/planning_writes_test.go` (SQLite and Postgres).

@@ -82,6 +82,15 @@ func IsUniqueViolation(err error) bool {
 	return false
 }
 
+// IsSerializationFailure reports whether Postgres aborted the transaction
+// because of a concurrent one (serialization failure or deadlock). Nothing was
+// committed, so the whole transaction can run again. SQLite has one connection
+// and never raises it.
+func IsSerializationFailure(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01")
+}
+
 // IsUniqueViolationOn narrows IsUniqueViolation to a specific constraint, for
 // a store whose table carries several unique constraints and must map only
 // one of them onto a typed conflict.

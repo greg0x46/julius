@@ -4,9 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -21,36 +18,12 @@ func TestMCPInvestmentWriteLifecycle(t *testing.T) {
 	dbtest.Each(t, func(t *testing.T, conn *sql.DB) {
 		f := newWriteFixture(t, conn)
 		ctx := context.Background()
-		approvals := 0
-		// Restart the transport between groups to keep this lifecycle below
-		// the production limit of five owner logins per minute.
-		reconnect := func() {
-			handler, err := NewHandler(true, testConfig, f.store)
-			if err != nil {
-				t.Fatal(err)
-			}
-			srv := httptest.NewServer(handler)
-			t.Cleanup(srv.Close)
-			client := sdk.NewClient(&sdk.Implementation{Name: "synthetic-investment-writer", Version: "1"}, nil)
-			session, err := client.Connect(ctx, &sdk.StreamableClientTransport{Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{f.token}}}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { session.Close() })
-			f.handler = handler
-			f.session = session
-		}
 		apply := func(tool string, id string, data map[string]any) string {
-			if approvals == 4 {
-				reconnect()
-				approvals = 0
-			}
-			approvals++
 			args := map[string]any{"data": data}
 			if id != "" {
 				args["id"] = id
 			}
-			return f.applyPlanning(t, tool, args)
+			return f.apply(t, tool, args)
 		}
 		account := apply("create_investment_account", "", map[string]any{"name": "Synthetic custody"})
 		apply("update_investment_account", account, map[string]any{"name": "Synthetic investments", "active": true})
@@ -99,22 +72,10 @@ func TestMCPInvestmentWriteLifecycle(t *testing.T) {
 			}
 			apply("delete_investment_operation", id, map[string]any{})
 		}
-		reconnect()
-		approvals = 1
-		pending := f.call(t, "delete_investment_operation", map[string]any{"id": sell, "data": map[string]any{}})
-		if _, err := investments.GetOperation(ctx, conn, sell); err != nil {
-			t.Fatal("preparation deleted operation", err)
-		}
-		u, _ := url.Parse(pending.ApprovalURL)
-		page := oauthRequest(f.handler, "GET", u.RequestURI(), "", nil, "")
-		for _, text := range []string{"Excluir operação de investimento", "Preço unitário", "Taxas", "Impostos", "0.3"} {
-			if !strings.Contains(page.Body.String(), text) {
-				t.Fatalf("missing approval disclosure %q", text)
-			}
-		}
-		f.approve(t, pending) // helper also retries the exact approval POST
-		if out := f.result(t, pending.RequestID); out.State != "applied" {
-			t.Fatalf("delete: %+v", out)
+		out := f.call(t, "delete_investment_operation", map[string]any{"id": sell, "data": map[string]any{}})
+		// The removed operation comes back in full, so the client can explain it.
+		if before, _ := json.Marshal(out.Before); !strings.Contains(string(before), sell) || !strings.Contains(string(before), `"taxes":"0.3"`) {
+			t.Fatalf("previous data missing: %s", before)
 		}
 		apply("delete_investment_operation", valuation, map[string]any{})
 		apply("delete_investment_operation", buy, map[string]any{})
@@ -158,6 +119,7 @@ func TestMCPInvestmentWriteAuthorizationAndContracts(t *testing.T) {
 		if !strings.HasPrefix(tool.Name, "create_") {
 			args["id"] = uuid.NewString()
 		}
+		withKey(tool.Name, args)
 		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool.Name, "arguments": args}})
 		if w := request(t, f.handler, "", "", string(raw)); w.Code != 401 {
 			t.Fatalf("anonymous %s: %d", tool.Name, w.Code)
@@ -170,22 +132,10 @@ func TestMCPInvestmentWriteAuthorizationAndContracts(t *testing.T) {
 		t.Fatalf("investment write count: %d", count)
 	}
 	for _, amount := range []any{1, "1e3", "", strings.Repeat("1", 65)} {
-		result, err := f.session.CallTool(context.Background(), &sdk.CallToolParams{Name: "create_investment_operation", Arguments: map[string]any{"data": map[string]any{"account_id": uuid.NewString(), "kind": "deposit", "occurred_on": "2026-09-01", "amount": amount}}})
+		result, err := f.session.CallTool(context.Background(), &sdk.CallToolParams{Name: "create_investment_operation", Arguments: map[string]any{"data": map[string]any{"account_id": uuid.NewString(), "kind": "deposit", "occurred_on": "2026-09-01", "amount": amount}, "idempotency_key": "synthetic-key"}})
 		if err == nil && !result.IsError {
 			t.Fatalf("invalid decimal accepted: %v", amount)
 		}
-	}
-	account := f.applyPlanning(t, "create_investment_account", map[string]any{"data": map[string]any{"name": "Synthetic"}})
-	pending := f.call(t, "delete_investment_account", map[string]any{"id": account, "data": map[string]any{}})
-	u, _ := url.Parse(pending.ApprovalURL)
-	w := oauthRequest(f.handler, "GET", u.RequestURI(), "", nil, "")
-	form := url.Values{"request": {pending.RequestID}, "decision": {"deny"}}
-	oauthRequest(f.handler, "POST", "/oauth/write", form.Encode(), w.Result().Cookies()[0], testConfig.PublicURL)
-	if out := f.result(t, pending.RequestID); out.State != "denied" {
-		t.Fatalf("denial: %+v", out)
-	}
-	if _, err := investments.GetAccount(context.Background(), conn, account); err != nil {
-		t.Fatal("denial deleted custody", err)
 	}
 }
 

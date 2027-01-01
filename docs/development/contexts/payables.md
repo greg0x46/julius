@@ -82,8 +82,8 @@ Tool inputs, output bounds and dev validation: [MCP tool reference](../mcp-tools
 
 ## MCP writes
 
-Separately scoped preparation tools create, update and delete payables and their
-transaction links; every mutation requires owner approval in Julius. Amounts are
+Tools behind `mcp:write` create, update and delete payables and their
+transaction links immediately. Amounts are
 exact BRL decimal strings. Updates change only name/total; initial settled amount
 and kind are immutable. Links reuse `ValidateLink`/`EligibilityForLink`: considered
 BRL outflow for debt, inflow for receivable, one payable per transaction.
@@ -97,5 +97,5 @@ cascades plans/links. Both retain real transactions, and summaries remain derive
 
 Tests `TestMCPPayablesLinksAndPlanCleanup`,
 `TestMCPAccountWritesRejectInvalidLinksAndRollback` and
-`TestMCPAccountsToolsLifecycleAndApprovalReplay` run on both dialects. Tool fields,
-limits, approval and synthetic dev validation: [MCP financial writes](../mcp-tools.md#financial-writes).
+`TestMCPAccountsToolsLifecycleAndReplay` run on both dialects. Tool fields,
+limits and synthetic dev validation: [MCP financial writes](../mcp-tools.md#financial-writes).

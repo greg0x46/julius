@@ -56,7 +56,7 @@ func TestMCPInvestmentLedgerRollbackAndConflict(t *testing.T) {
 			{"delete_investment_account", account, map[string]any{}, investments.ErrAccountHasPositions},
 		} {
 			p := writePreview(t, conn, tc.operation, tc.id, tc.data)
-			if _, err := httpapi.ExecuteMCPWrite(ctx, conn, p); !errors.Is(err, tc.want) {
+			if _, err := executeWrite(ctx, conn, p); !errors.Is(err, tc.want) {
 				t.Fatalf("%s: %v, want %v", tc.operation, err, tc.want)
 			}
 			if snapshot() != before {
@@ -66,13 +66,13 @@ func TestMCPInvestmentLedgerRollbackAndConflict(t *testing.T) {
 		pending := writePreview(t, conn, "delete_investment_operation", buy, map[string]any{})
 		buyData["amount"] = "80"
 		investmentWriteID(t, conn, "update_investment_operation", buy, buyData)
-		if _, err := httpapi.ExecuteMCPWrite(ctx, conn, pending); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
-			t.Fatalf("stale approval: %v", err)
+		if _, err := executeWrite(ctx, conn, pending); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
+			t.Fatalf("stale preview: %v", err)
 		}
 		pending = writePreview(t, conn, "create_investment_operation", "", map[string]any{"account_id": account, "kind": "fee", "amount": "1", "occurred_on": "2026-09-04"})
 		before = snapshot()
 		drop := dbtest.FailInserts(t, conn, "investment_operations", "1=1")
-		if _, err := httpapi.ExecuteMCPWrite(ctx, conn, pending); err == nil {
+		if _, err := executeWrite(ctx, conn, pending); err == nil {
 			t.Fatal("injected failure accepted")
 		}
 		drop()
@@ -80,9 +80,7 @@ func TestMCPInvestmentLedgerRollbackAndConflict(t *testing.T) {
 			t.Fatal("failed insert changed ledger")
 		}
 		applyWrite(t, conn, pending)
-		if _, err := httpapi.ExecuteMCPWrite(ctx, conn, pending); !errors.Is(err, httpapi.ErrMCPWriteConflict) {
-			t.Fatalf("repeat create duplicated effect: %v", err)
-		}
+		expectReplay(t, conn, pending)
 	})
 }
 
@@ -97,9 +95,9 @@ func TestMCPInvestmentProviderOwnership(t *testing.T) {
 	reject := func(operation, id string, data any) {
 		t.Helper()
 		raw, _ := json.Marshal(data)
-		p, err := httpapi.PreviewMCPWrite(ctx, conn, httpapi.MCPWriteRequest{Operation: operation, ID: id, Data: raw})
+		p, err := httpapi.PreviewMCPWrite(ctx, conn, httpapi.MCPWriteRequest{Operation: operation, ID: id, Data: raw, IdempotencyKey: writeKey(operation)})
 		if err == nil {
-			_, err = httpapi.ExecuteMCPWrite(ctx, conn, p)
+			_, err = executeWrite(ctx, conn, p)
 		}
 		if err == nil {
 			t.Fatalf("provider-owned write accepted: %s", operation)
@@ -147,7 +145,7 @@ func TestMCPInvestmentForeignCurrencyPreserved(t *testing.T) {
 	investmentWriteID(t, conn, "delete_investment_position", pos, map[string]any{})
 	planningExec(t, conn, `UPDATE investment_assets SET currency_code='USD' WHERE id=?`, *current.AssetID)
 	preview := writePreview(t, conn, "create_investment_position", "", map[string]any{"account_id": account, "asset_id": *current.AssetID, "occurred_on": "2026-09-01"})
-	if _, err = httpapi.ExecuteMCPWrite(ctx, conn, preview); !errors.Is(err, investments.ErrUnsupportedCurrency) {
+	if _, err = executeWrite(ctx, conn, preview); !errors.Is(err, investments.ErrUnsupportedCurrency) {
 		t.Fatalf("foreign manual holding accepted: %v", err)
 	}
 	asset, err := investments.GetAsset(ctx, conn, *current.AssetID)
@@ -156,7 +154,7 @@ func TestMCPInvestmentForeignCurrencyPreserved(t *testing.T) {
 	}
 }
 
-func TestMCPInvestmentApprovalRecheckIsAtomic(t *testing.T) {
+func TestMCPInvestmentWriteIsAtomic(t *testing.T) {
 	ctx := context.Background()
 	conn := dbtest.OpenSQLite(t)
 	account := investmentWriteID(t, conn, "create_investment_account", "", map[string]any{"name": "Synthetic"})
@@ -172,11 +170,11 @@ func TestMCPInvestmentApprovalRecheckIsAtomic(t *testing.T) {
 	defer guarded.Close()
 	applyWrite(t, guarded, p)
 	if interceptor.begins != 1 {
-		t.Fatalf("approval and write used %d transactions", interceptor.begins)
+		t.Fatalf("check and write used %d transactions", interceptor.begins)
 	}
 	// A wrong account/position pair cannot leave an operation behind.
 	raw, _ := json.Marshal(map[string]any{"account_id": account, "position_id": uuid.NewString(), "kind": "buy", "quantity": "1", "amount": "1", "occurred_on": "2026-09-02"})
-	if _, err := httpapi.PreviewMCPWrite(ctx, conn, httpapi.MCPWriteRequest{Operation: "create_investment_operation", Data: raw}); err == nil {
+	if _, err := httpapi.PreviewMCPWrite(ctx, conn, httpapi.MCPWriteRequest{Operation: "create_investment_operation", IdempotencyKey: "synthetic-key", Data: raw}); err == nil {
 		t.Fatal("missing position accepted")
 	}
 }

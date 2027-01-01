@@ -23,9 +23,11 @@ import (
 	"github.com/greg0x46/julius/internal/goals"
 	"github.com/greg0x46/julius/internal/investments"
 	"github.com/greg0x46/julius/internal/ledger"
+	"github.com/greg0x46/julius/internal/money"
 	"github.com/greg0x46/julius/internal/payables"
 	"github.com/greg0x46/julius/internal/recurrences"
 	"github.com/greg0x46/julius/internal/scenarios"
+	"github.com/greg0x46/julius/internal/settings"
 	"github.com/greg0x46/julius/internal/transactions"
 )
 
@@ -48,8 +50,7 @@ type MCPWritePreview struct {
 
 var plainWriteDecimal = regexp.MustCompile(`^-?[0-9]+(?:\.[0-9]+)?$`)
 
-var ErrMCPWriteConflict = errors.New("financial data changed; request a new preview")
-var errMCPWriteInput = errors.New("invalid financial write: check operation, UUID identifiers and documented fields")
+var errMCPWriteInput = errors.New("invalid financial write; nothing was written. Check the operation, UUID identifiers, idempotency_key and documented fields")
 
 func decodeMCPWrite(data []byte, out any) error {
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -65,7 +66,8 @@ func decodeMCPWrite(data []byte, out any) error {
 func validWriteID(id string) bool          { _, err := uuid.Parse(id); return err == nil }
 func validOptionalWriteID(id *string) bool { return id == nil || validWriteID(*id) }
 
-// PreviewMCPWrite validates without writing and captures the objects the owner reviews.
+// PreviewMCPWrite validates without writing and captures the data the write
+// touches or refers to, as it was before.
 func PreviewMCPWrite(ctx context.Context, q transactions.Querier, in MCPWriteRequest) (MCPWritePreview, error) {
 	p := MCPWritePreview{Request: in, AffectedIDs: []string{}, Before: []json.RawMessage{}}
 	if len(in.Data) > 16<<10 || len(in.Data) == 0 {
@@ -76,7 +78,7 @@ func PreviewMCPWrite(ctx context.Context, q transactions.Querier, in MCPWriteReq
 	if (create && in.ID != "") || (!create && !validWriteID(in.ID) && !(strings.HasSuffix(in.Operation, "investment_account") && validCustodyID(in.ID))) {
 		return p, errMCPWriteInput
 	}
-	if in.Operation != "create_manual_transaction" && in.IdempotencyKey != "" {
+	if takesKey := mcpWriteTakesKey(in.Operation); (takesKey && !validManualIdempotencyKey(in.IdempotencyKey)) || (!takesKey && in.IdempotencyKey != "") {
 		return p, errMCPWriteInput
 	}
 	if !strings.HasSuffix(in.Operation, "planned_transaction") && in.ScenarioID != "" {
@@ -106,9 +108,6 @@ func PreviewMCPWrite(ctx context.Context, q transactions.Querier, in MCPWriteReq
 			return p, errMCPWriteInput
 		}
 		if _, ok := req.toManualInput(time.UTC); !ok {
-			return p, errMCPWriteInput
-		}
-		if create && !validManualIdempotencyKey(in.IdempotencyKey) {
 			return p, errMCPWriteInput
 		}
 		if req.CategoryID != nil {
@@ -252,7 +251,7 @@ func PreviewMCPWrite(ctx context.Context, q transactions.Querier, in MCPWriteReq
 		if strings.Contains(in.Operation, "transaction") {
 			sort.Strings(p.AffectedIDs)
 			if len(p.AffectedIDs) > 100 {
-				return p, errors.New("installment cascade exceeds 100 transactions; use Julius")
+				return p, errMCPWriteAffected
 			}
 			for _, id := range p.AffectedIDs {
 				item, found, err := transactions.GetItem(ctx, q, id)
@@ -350,117 +349,76 @@ type mcpWriteResponse struct {
 func (w *mcpWriteResponse) Header() http.Header    { return w.header }
 func (w *mcpWriteResponse) WriteHeader(status int) { w.status = status }
 
-func ExecuteMCPWrite(ctx context.Context, conn *sql.DB, approved MCPWritePreview) (MCPWriteResult, error) {
-	in := approved.Request
-	if isMCPAccountsWrite(in.Operation) {
-		return executeMCPAccountsWrite(ctx, conn, approved)
-	}
-	if investmentWrite(in.Operation) {
-		return executeMCPInvestmentWrite(ctx, conn, approved)
-	}
-	if in.Operation == "delete_scenario" || in.Operation == "delete_planned_transaction" || in.Operation == "update_recurring_commitment" || in.Operation == "delete_recurring_commitment" {
-		tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+// runMCPLedgerWrite covers transactions, categories and automation rules.
+func runMCPLedgerWrite(ctx context.Context, tx *sql.Tx, in MCPWriteRequest) (any, error) {
+	switch in.Operation {
+	case "create_manual_transaction", "update_manual_transaction":
+		var req manualTransactionRequest
+		_ = json.Unmarshal(in.Data, &req)
+		loc, err := settings.Location(ctx, tx)
 		if err != nil {
-			return MCPWriteResult{}, err
+			return nil, err
 		}
-		defer tx.Rollback()
-		if err = checkMCPPreview(ctx, tx, approved); err != nil {
-			return MCPWriteResult{}, err
+		input, ok := req.toManualInput(loc)
+		if !ok {
+			return nil, errMCPWriteInput
 		}
-		result := MCPWriteResult{Status: http.StatusNoContent}
-		switch in.Operation {
-		case "delete_scenario":
-			err = scenarios.DeleteScenario(ctx, tx, in.ID)
-		case "delete_planned_transaction":
-			err = scenarios.DeleteScenarioTransaction(ctx, tx, in.ID)
-		case "delete_recurring_commitment":
-			err = recurrences.Delete(ctx, tx, in.ID)
-		case "update_recurring_commitment":
-			var req recurringCommitmentWriteRequest
-			_ = json.Unmarshal(in.Data, &req)
-			write, conversionErr := req.toWrite()
-			if conversionErr != nil {
-				return MCPWriteResult{}, errMCPWriteInput
-			}
-			var commitment recurrences.RecurringCommitment
-			commitment, err = recurrences.UpdateWithQuerier(ctx, tx, in.ID, write)
-			if err == nil {
-				result.Status = http.StatusOK
-				result.Data, err = json.Marshal(toRecurringCommitmentDTO(commitment))
-			}
+		id := in.ID
+		if in.Operation == "create_manual_transaction" {
+			id, err = ledger.CreateManualWithQuerier(ctx, tx, input, req.CategoryID, onIgnoredHook)
+		} else {
+			err = ledger.UpdateManualWithQuerier(ctx, tx, id, input, req.CategoryID)
 		}
 		if err != nil {
-			return MCPWriteResult{}, err
+			return nil, err
 		}
-		if err = tx.Commit(); err != nil {
-			return MCPWriteResult{}, err
+		item, found, err := transactions.GetItem(ctx, tx, id)
+		if err == nil && !found {
+			err = transactions.ErrTransactionNotFound
 		}
-		return result, nil
-	}
-	// Category propagation is a bulk mutation: recheck its entire preview inside
-	// the same transaction as all category decisions and events.
-	if in.Operation == "assign_transaction_category" {
-		tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
-		if err != nil {
-			return MCPWriteResult{}, err
-		}
-		defer tx.Rollback()
-		if err = checkMCPPreview(ctx, tx, approved); err != nil {
-			return MCPWriteResult{}, err
-		}
+		return toItemDTO(item), err
+	case "delete_manual_transaction":
+		return nil, transactions.DeleteManualWithQuerier(ctx, tx, in.ID, onIgnoredHook)
+	case "assign_transaction_category":
 		var req transactionCategoryRequest
 		_ = json.Unmarshal(in.Data, &req)
-		decision, err := categories.AssignManualWithQuerier(ctx, tx, in.ID, req.CategoryID)
-		if err != nil {
-			return MCPWriteResult{}, err
-		}
-		if err = tx.Commit(); err != nil {
-			return MCPWriteResult{}, err
-		}
-		raw, _ := json.Marshal(decision)
-		return MCPWriteResult{Status: 200, Data: raw}, nil
-	}
-	if err := checkMCPPreview(ctx, conn, approved); err != nil {
-		return MCPWriteResult{}, err
-	}
-	svc := &ledger.Service{DB: conn, OnIgnored: ledger.OnIgnored}
-	handlers := map[string]http.HandlerFunc{
-		"create_manual_transaction": handleCreateManualTransaction(svc), "update_manual_transaction": handleUpdateManualTransaction(svc), "delete_manual_transaction": handleDeleteManualTransaction(svc),
-		"set_transaction_inclusion": handleSetTransactionInclusion(conn), "create_category": handleCreateCategory(conn), "update_category": handleUpdateCategory(conn),
-		"create_automation_rule": handleCreateAutomationRule(conn), "update_automation_rule": handleUpdateAutomationRule(conn), "delete_automation_rule": handleDeleteAutomationRule(conn),
-		"create_goal": handleCreateGoal(conn), "update_goal": handleUpdateGoal(conn), "delete_goal": handleDeleteGoal(conn),
-		"create_scenario":            handleCreateStandaloneScenario(conn),
-		"create_planned_transaction": handleCreateScenarioTransaction(conn), "update_planned_transaction": handleUpdateScenarioTransaction(conn),
-		"create_recurring_commitment": handleCreateRecurringCommitment(conn),
-	}
-	if in.Operation == "update_scenario" {
-		var req scenarioCreateRequest
+		return categories.AssignManualWithQuerier(ctx, tx, in.ID, req.CategoryID)
+	case "set_transaction_inclusion":
+		var req transactionInclusionRequest
 		_ = json.Unmarshal(in.Data, &req)
-		s, err := scenarios.RenameScenario(ctx, conn, in.ID, req.Name)
-		if err != nil {
-			return MCPWriteResult{}, err
+		c, err := transactions.SetInclusion(ctx, tx, in.ID, money.InclusionState(req.State), transactions.InclusionOriginManual, nil, nil, onIgnoredHook)
+		return transactionInclusionResultDTO{TransactionID: c.TransactionID, State: string(c.State), ChangedAt: c.ChangedAt}, err
+	case "create_category":
+		var req categoryCreateRequest
+		_ = json.Unmarshal(in.Data, &req)
+		c, err := categories.Create(ctx, tx, req.Name, money.CategoryKind(req.Kind), req.Icon, req.Color)
+		return toCategoryDTO(c), err
+	case "update_category":
+		var req categoryUpdateRequest
+		_ = json.Unmarshal(in.Data, &req)
+		c, err := categories.Update(ctx, tx, in.ID, req.Name, req.IsActive, req.Icon, req.Color)
+		return toCategoryDTO(c), err
+	case "create_automation_rule", "update_automation_rule":
+		var req ruleWriteRequest
+		_ = json.Unmarshal(in.Data, &req)
+		write, ok := req.toWrite()
+		if !ok {
+			return nil, errMCPWriteInput
 		}
-		raw, err := json.Marshal(scenarioToDTO(s))
-		return MCPWriteResult{Status: http.StatusOK, Data: raw}, err
+		var rule automation.Rule
+		var err error
+		if in.Operation == "create_automation_rule" {
+			rule, err = automation.CreateWithQuerier(ctx, tx, write)
+		} else {
+			rule, err = automation.UpdateWithQuerier(ctx, tx, in.ID, write)
+		}
+		return ruleWriteResultDTO{Rule: toRuleDTO(rule)}, err
+	case "delete_automation_rule":
+		return nil, automation.Delete(ctx, tx, in.ID)
 	}
-	handler, ok := handlers[in.Operation]
-	if !ok {
-		return MCPWriteResult{}, errMCPWriteInput
-	}
-	r, _ := http.NewRequestWithContext(ctx, http.MethodPost, "/", bytes.NewReader(in.Data))
-	r.SetPathValue("id", in.ID)
-	if in.ScenarioID != "" {
-		r.SetPathValue("id", in.ScenarioID)
-		r.SetPathValue("transactionId", in.ID)
-	}
-	r.Header.Set("Content-Type", "application/json")
-	if in.IdempotencyKey != "" {
-		r.Header.Set("Idempotency-Key", in.IdempotencyKey)
-	}
-	w := &mcpWriteResponse{header: make(http.Header), status: 200}
-	handler(w, r)
-	return MCPWriteResult{Status: w.status, Data: append(json.RawMessage(nil), w.Bytes()...)}, nil
+	return nil, errMCPWriteInput
 }
+
 func checkMCPPreview(ctx context.Context, q transactions.Querier, approved MCPWritePreview) error {
 	current, err := PreviewMCPWrite(ctx, q, approved.Request)
 	if err != nil {
@@ -478,17 +436,19 @@ func checkMCPPreview(ctx context.Context, q transactions.Querier, approved MCPWr
 func MCPWriteError(err error) string {
 	switch {
 	case errors.Is(err, investments.ErrInvalidInput), errors.Is(err, investments.ErrNotManual), errors.Is(err, investments.ErrIntegratedReadOnly), errors.Is(err, investments.ErrTransferAtomic), errors.Is(err, investments.ErrNegativeCash), errors.Is(err, investments.ErrNegativePosition), errors.Is(err, investments.ErrUnsupportedCurrency), errors.Is(err, investments.ErrOperationHasReconciliations), errors.Is(err, investments.ErrPositionHasOperations), errors.Is(err, investments.ErrAccountHasOperations), errors.Is(err, investments.ErrAccountHasPositions), errors.Is(err, investments.ErrPositionAlreadyExists), errors.Is(err, investments.ErrAssetAlreadyExists), errors.Is(err, investments.ErrFinancialAccountLinked), errors.Is(err, investments.ErrReconciliationConflict), errors.Is(err, investments.ErrInvalidReconciliationLink), errors.Is(err, investments.ErrAccountNotFound), errors.Is(err, investments.ErrPositionNotFound), errors.Is(err, investments.ErrOperationNotFound), errors.Is(err, investments.ErrAssetNotFound):
-		return err.Error() + "; check investment eligibility and request a new preview"
+		return err.Error() + "; nothing was written. Check investment eligibility"
 	case errors.Is(err, sql.ErrNoRows):
-		return "referenced record not found; check the category or account identifier and request a new preview"
+		return "referenced record not found; nothing was written. Check the category or account identifier"
 	case errors.Is(err, goals.ErrNotFound), errors.Is(err, goals.ErrInvalidInput), errors.Is(err, scenarios.ErrScenarioNotFound), errors.Is(err, scenarios.ErrTransactionNotFound), errors.Is(err, recurrences.ErrNotFound):
-		return err.Error() + "; check the identifier and planning fields, then request a new preview"
+		return err.Error() + "; nothing was written. Check the identifier and planning fields"
 	case errors.Is(err, recurrences.ErrLinkedToAutomationRule), errors.Is(err, scenarios.ErrScenarioLinkedToAutomationRule):
-		return "recurring commitment is targeted by an automation rule; remove its reconcile action before deleting"
-	case errors.Is(err, payables.ErrNotFound), errors.Is(err, payables.ErrLinkNotFound), errors.Is(err, transactions.ErrAccountNotFound), errors.Is(err, transactions.ErrAccountArchived), errors.Is(err, transactions.ErrAccountNotManual), errors.Is(err, transactions.ErrAccountHasMovements), errors.Is(err, transactions.ErrAccountNotActiveManual), errors.Is(err, transactions.ErrInvalidTransfer), errors.Is(err, transactions.ErrTransferLinked), errors.Is(err, transactions.ErrTransferNotFound), errors.Is(err, transactions.ErrInvestmentLinked), errors.Is(err, errMCPWriteInput), errors.Is(err, ErrMCPWriteConflict), errors.Is(err, transactions.ErrNotManual), errors.Is(err, transactions.ErrTransactionNotFound), errors.Is(err, categories.ErrCategoryInvalid), errors.Is(err, categories.ErrNotFound), errors.Is(err, automation.ErrNotFound):
+		return "recurring commitment is targeted by an automation rule; nothing was written. Remove its reconcile action before deleting"
+	case errors.Is(err, payables.ErrNotFound), errors.Is(err, payables.ErrLinkNotFound), errors.Is(err, transactions.ErrAccountNotFound), errors.Is(err, transactions.ErrAccountArchived), errors.Is(err, transactions.ErrAccountNotManual), errors.Is(err, transactions.ErrAccountHasMovements), errors.Is(err, transactions.ErrAccountNotActiveManual), errors.Is(err, transactions.ErrInvalidTransfer), errors.Is(err, transactions.ErrTransferLinked), errors.Is(err, transactions.ErrTransferNotFound), errors.Is(err, transactions.ErrInvestmentLinked), errors.Is(err, transactions.ErrNotManual), errors.Is(err, transactions.ErrTransactionNotFound), errors.Is(err, categories.ErrCategoryInvalid), errors.Is(err, categories.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, automation.ErrInvalidActionTarget), errors.Is(err, recurrences.ErrAccountNotFound), errors.Is(err, categories.ErrTransactionNotFound):
+		return err.Error() + "; nothing was written"
+	case errors.Is(err, errMCPWriteInput), errors.Is(err, errMCPWriteKey), errors.Is(err, errMCPWriteTooLarge), errors.Is(err, errMCPWriteAffected), errors.Is(err, ErrMCPWriteConflict), errors.Is(err, ErrMCPWriteUncertain), errors.Is(err, ErrMCPWriteForbidden):
 		return err.Error()
 	default:
-		return "financial write unavailable; request a new preview"
+		return "financial write unavailable; nothing was written. Try again later"
 	}
 }
 
@@ -620,8 +580,8 @@ func MCPWriteInputSchema(operation string) any {
 		properties["id"] = map[string]any{"type": "string", "description": "Existing UUID"}
 		required = append(required, "id")
 	}
-	if operation == "create_manual_transaction" {
-		properties["idempotency_key"] = map[string]any{"type": "string", "minLength": 8, "maxLength": 128}
+	if mcpWriteTakesKey(operation) {
+		properties["idempotency_key"] = map[string]any{"type": "string", "minLength": 8, "maxLength": 128, "description": "Unique per intended change: 8-128 printable ASCII characters without spaces or commas. Repeating a call with the same key and arguments returns the first result instead of writing again."}
 		required = append(required, "idempotency_key")
 	}
 	defs := schema.Defs

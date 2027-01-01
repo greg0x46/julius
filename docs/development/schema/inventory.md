@@ -918,7 +918,7 @@ starts serialize and incomplete or unmapped schemas fail without activation.
 ## Tables introduced after legacy cutover
 
 These tables start empty during legacy conversion and are created by native
-migrations (`0002_transfer_links`, `0005_goals`, `0010_recurrence_suggestion_decisions`, `0011_manual_investment_movements`); they are absent from the
+migrations (`0002_transfer_links`, `0005_goals`, `0010_recurrence_suggestion_decisions`, `0011_manual_investment_movements`, `0014_mcp_direct_writes`); they are absent from the
 historical snapshots. Migration `0006_drop_net_worth_snapshots` drops `net_worth_snapshots`
 (wealth is derived on read) and `0005_goals` also drops `investment_portfolios`
 and `investment_position_portfolios`: legacy conversion still copies them into
@@ -988,3 +988,31 @@ legacy sources and empty after conversion. The sync never writes it.
 | `amount` | TEXT | NUMERIC | Money in reais, costs included; always positive |
 | `notes` | TEXT | TEXT | Optional free text |
 | `created_at` / `updated_at` | TEXT | TIMESTAMPTZ | Instants |
+
+### `mcp_write_idempotency`
+
+Created by native migration `0014_mcp_direct_writes`; empty after conversion.
+
+| Column | SQLite | Postgres | Meaning |
+| --- | --- | --- | --- |
+| `owner_id` | INTEGER | INTEGER | Owner; primary key with `idempotency_key` |
+| `idempotency_key` | TEXT | TEXT | Key the MCP client sent |
+| `request_hash` | TEXT | TEXT | SHA-256 of operation, identifiers and canonical data |
+| `response` | TEXT | TEXT | JSON outcome returned again to a repeated call |
+| `created_at` | TEXT | TIMESTAMPTZ | Instant of the write |
+
+### `oauth_refresh_tokens`
+
+Created by native migration `0014_mcp_direct_writes`; empty after conversion.
+
+| Column | SQLite | Postgres | Meaning |
+| --- | --- | --- | --- |
+| `token_hash` | TEXT | TEXT | Primary key; the token itself is never stored |
+| `authorization_id` | TEXT | UUID | Connection, `ON DELETE CASCADE` |
+| `resource` | TEXT | TEXT | MCP address it is bound to |
+| `parent_hash` | TEXT | TEXT | Token it replaced; null for the first |
+| `access_hash` | TEXT | TEXT | Access token issued with it |
+| `created_at` / `expires_at` | TEXT | TIMESTAMPTZ | Instants |
+| `rotated_at` | TEXT | TIMESTAMPTZ | First renewal with this token |
+| `used_at` | TEXT | TIMESTAMPTZ | First proof that the client received it |
+| `retired_at` | TEXT | TIMESTAMPTZ | Replaced before any use, after a lost response |
