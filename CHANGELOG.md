@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.27.1 — 2027-01-01
+
+### Fixes
+
+- **analysis:** Give every category in the chart its own color
+
 ## v0.27.0 — 2027-01-01
 
 ### Breaking changes
