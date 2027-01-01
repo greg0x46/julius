@@ -4,6 +4,12 @@ Notable changes per release. A section is added by `scripts/update-changelog.sh`
 only when a release is prepared, and the release job publishes that same text as
 the GitHub release notes. Newest release first.
 
+## v0.26.1 — 2027-01-01
+
+### Fixes
+
+- **goals:** Keep the planned contribution's explanation behind an info icon
+
 ## v0.26.0 — 2026-12-28
 
 ### Features
